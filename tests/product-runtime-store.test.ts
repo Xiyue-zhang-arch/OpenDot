@@ -294,3 +294,132 @@ test('v73 upgrade preserves inputs and runtime identity with a private pre-v74 b
   });
   snapshot.close();
 });
+
+test('a cancelled queued input does not replace the latest actual execution failure', async () => {
+  const { latestExecutionInput, resolveSnapshotExecutionState } =
+    await import('../src/personal-agent/product-execution-state.js');
+  const id = session();
+  const payload = {
+    content: 'fixture',
+    followUpBehavior: 'queue' as const,
+    sender: 'alice',
+    senderName: 'Alice',
+  };
+  const failed = runtime.admitProductInput(id, randomUUID(), payload, () => {});
+  runtime.markProductInputSubmitted(failed.id, 11);
+  const failure = {
+    kind: 'provider' as const,
+    status: 503,
+    message: 'provider failed',
+    retryable: true,
+    hint: 'retry',
+  };
+  runtime.finishProductInput(failed.id, false, () => {}, failure);
+  const queued = runtime.admitProductInput(id, randomUUID(), payload, () => {});
+  runtime.markProductInputSubmitted(queued.id, 12);
+  const cancel = runtime.admitQueueControl(id, randomUUID(), {
+    command: {
+      action: 'cancel',
+      submissionId: 12,
+      expectedQueueDigest: '0'.repeat(64),
+    },
+    targets: [],
+  });
+  runtime.finishQueueControl(cancel.id, true);
+  const aborted = {
+    kind: 'aborted' as const,
+    status: null,
+    message: 'stopped',
+    retryable: true,
+    hint: 'retry',
+  };
+  runtime.finishProductInput(queued.id, false, () => {}, aborted);
+  const current = () =>
+    runtime.listProductInputs(id).map((input) => ({
+      state: input.state,
+      disposition: runtime.isCancelledProductInput(input)
+        ? 'cancelled'
+        : input.state,
+      failure: runtime.productInputFailure(input),
+    }));
+  const latestFailure = () => {
+    const latest = latestExecutionInput(
+      current(),
+      (input) => input.disposition === 'cancelled',
+    );
+    return latest?.state === 'failed' ? latest.failure : null;
+  };
+  expect(latestFailure()).toEqual(failure);
+  const successful = runtime.admitProductInput(
+    id,
+    randomUUID(),
+    payload,
+    () => {},
+  );
+  runtime.markProductInputSubmitted(successful.id, 13);
+  runtime.finishProductInput(successful.id, true, () => {});
+  const latestQueue = runtime.admitProductInput(
+    id,
+    randomUUID(),
+    payload,
+    () => {},
+  );
+  runtime.markProductInputSubmitted(latestQueue.id, 14);
+  const latestCancel = runtime.admitQueueControl(id, randomUUID(), {
+    command: {
+      action: 'cancel',
+      submissionId: 14,
+      expectedQueueDigest: '0'.repeat(64),
+    },
+    targets: [],
+  });
+  runtime.finishQueueControl(latestCancel.id, true);
+  runtime.finishProductInput(latestQueue.id, false, () => {}, aborted);
+  const noFailure = latestFailure();
+  expect(noFailure).toBeNull();
+  expect(
+    resolveSnapshotExecutionState({
+      botPausedState: null,
+      waiting: false,
+      goalStatus: null,
+      remote: null,
+      hasTerminalFailure: !!noFailure,
+      activeInput: false,
+      busy: false,
+    }),
+  ).toBe('idle');
+  const stopped = runtime.admitProductInput(
+    id,
+    randomUUID(),
+    payload,
+    () => {},
+  );
+  runtime.markProductInputSubmitted(stopped.id, 15);
+  runtime.finishProductInput(stopped.id, false, () => {}, aborted);
+  expect(latestFailure()).toEqual(aborted);
+
+  const rejectedId = session();
+  const rejectedInput = runtime.admitProductInput(
+    rejectedId,
+    randomUUID(),
+    payload,
+    () => {},
+  );
+  runtime.markProductInputSubmitted(rejectedInput.id, 16);
+  runtime.finishProductInput(rejectedInput.id, false, () => {}, failure);
+  const rejectedCancel = runtime.admitQueueControl(rejectedId, randomUUID(), {
+    command: {
+      action: 'cancel',
+      submissionId: 16,
+      expectedQueueDigest: '0'.repeat(64),
+    },
+    targets: [],
+  });
+  runtime.finishQueueControl(rejectedCancel.id, false);
+  const selected = latestExecutionInput(
+    runtime.listProductInputs(rejectedId),
+    runtime.isCancelledProductInput,
+  );
+  expect(selected?.id).toBe(rejectedInput.id);
+  expect(runtime.productInputFailure(selected!)).toEqual(failure);
+});

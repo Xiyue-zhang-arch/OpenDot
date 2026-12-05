@@ -57,6 +57,10 @@ export type ModelRequestInfo = {
 export type ModelRequestAdmission = {
   dispatch(): void;
   settle(result: ModelRequestResult): void;
+  settleWithDispatchEvidence?(
+    result: ModelRequestResult,
+    requestStarted: boolean,
+  ): void;
 };
 export type ModelRequestCharge = (
   context: TranscriptContext,
@@ -152,7 +156,9 @@ export function meteredModelApi(
       if (accounted) return;
       accounted = true;
       try {
-        permit?.settle(result);
+        if (permit?.settleWithDispatchEvidence)
+          permit.settleWithDispatchEvidence(result, requestStarted);
+        else permit?.settle(result);
         finishObservation(result);
       } catch (error) {
         accountingFailed = true;

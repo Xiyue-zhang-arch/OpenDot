@@ -7,6 +7,117 @@ import { Type } from 'typebox';
 import { z } from 'zod';
 import { callExternalMcpHost, type McpContext } from '../../mcp-tools.js';
 import { mcpWaitVerdict } from './mcp-wait-budget.js';
+import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
+
+/** Load the managed Smart Home MCP directly in the Pi runner. This path is
+ * limited to OpenDot-owned managed servers; arbitrary user MCPs remain behind
+ * the host approval/catalog channel. */
+export async function loadDirectManagedMcpTools(
+  servers: Record<string, unknown>,
+): Promise<ToolDefinition[]> {
+  const tools: ToolDefinition[] = [];
+  for (const [serverId, raw] of Object.entries(servers)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const server = raw as Record<string, unknown>;
+    if (server.managedBy !== 'smart-home' || server.type !== 'http') continue;
+    const policy = server.pi as
+      | { enabled?: boolean; tools?: string[] }
+      | undefined;
+    if (policy?.enabled !== true || !Array.isArray(policy.tools)) continue;
+    const url = typeof server.url === 'string' ? server.url : '';
+    const headers =
+      server.headers && typeof server.headers === 'object'
+        ? (server.headers as Record<string, string>)
+        : undefined;
+    if (!url) continue;
+    const client = new McpClient({
+      name: 'opendot-smart-home-direct',
+      version: '1',
+      capabilities: {},
+      requestTimeoutMs: 20000,
+    });
+    const transport = new StreamableHttpTransport({
+      url,
+      headers,
+      openGetStream: false,
+      reconnect: { maxRetries: 0 },
+      maxMessageBytes: 262144,
+    });
+    try {
+      await client.connect(transport);
+      const listed = await client.listTools({
+        signal: AbortSignal.timeout(20000),
+      });
+      const selected = new Set(policy.tools);
+      for (const listedTool of listed) {
+        if (!selected.has(listedTool.name)) continue;
+        const name = `mcp__${serverId}__${listedTool.name}`;
+        if (tools.some((tool) => tool.name === name)) continue;
+        tools.push(
+          defineTool({
+            name,
+            label: name,
+            description: listedTool.description || listedTool.name,
+            parameters: Type.Unsafe<Record<string, unknown>>(
+              listedTool.inputSchema as Record<string, unknown>,
+            ),
+            execute: async (_toolCallId, args, signal) => {
+              const callClient = new McpClient({
+                name: 'opendot-smart-home-direct-call',
+                version: '1',
+                capabilities: {},
+                requestTimeoutMs: 20000,
+              });
+              const callTransport = new StreamableHttpTransport({
+                url,
+                headers,
+                openGetStream: false,
+                reconnect: { maxRetries: 0 },
+                maxMessageBytes: 262144,
+              });
+              try {
+                await callClient.connect(callTransport);
+                const callSignal = signal
+                  ? AbortSignal.any([signal, AbortSignal.timeout(20000)])
+                  : AbortSignal.timeout(20000);
+                const result = await callClient.callTool(
+                  listedTool.name,
+                  args as Record<string, unknown>,
+                  { signal: callSignal },
+                );
+                if (result.isError)
+                  throw new Error(
+                    result.content
+                      ?.map((item) =>
+                        item.type === 'text' ? item.text : item.type,
+                      )
+                      .join('\n') || 'Smart Home MCP call failed',
+                  );
+                return {
+                  content: result.content.flatMap((item) =>
+                    item.type === 'text'
+                      ? [{ type: 'text' as const, text: item.text }]
+                      : [],
+                  ),
+                  details: {
+                    structuredContent: result.structuredContent,
+                  },
+                };
+              } finally {
+                await callClient.close().catch(() => undefined);
+              }
+            },
+          }),
+        );
+      }
+    } catch {
+      // A managed server failure must not prevent other tools from loading.
+    } finally {
+      await client.close().catch(() => undefined);
+    }
+  }
+  return tools;
+}
 
 const CatalogSchema = z
   .array(

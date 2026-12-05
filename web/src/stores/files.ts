@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api, apiFetch, computeUploadTimeoutMs } from '../api/client';
+import { useAuthStore } from './auth';
 
 export interface FileEntry {
   name: string;
@@ -23,18 +24,80 @@ export interface UploadProgress {
 interface FileState {
   files: Record<string, FileEntry[]>;
   currentPath: Record<string, string>;
+  listings: Record<string, FileListingState>;
   loading: boolean;
   uploading: boolean;
   uploadProgress: UploadProgress | null;
   error: string | null;
 
-  loadFiles: (jid: string, path?: string) => Promise<void>;
-  uploadFiles: (jid: string, files: File[], basePath?: string) => Promise<boolean>;
+  loadFiles: (
+    jid: string,
+    path?: string,
+    isCurrent?: () => boolean,
+  ) => Promise<void>;
+  uploadFiles: (
+    jid: string,
+    files: File[],
+    basePath?: string,
+    scope?: {
+      isCurrent: () => boolean;
+      onProgress: (progress: UploadProgress) => void;
+    },
+  ) => Promise<boolean>;
   deleteFile: (jid: string, filePath: string) => Promise<boolean>;
-  createDirectory: (jid: string, parentPath: string, name: string) => Promise<void>;
+  createDirectory: (
+    jid: string,
+    parentPath: string,
+    name: string,
+  ) => Promise<void>;
   navigateTo: (jid: string, path: string) => void;
   getFileContent: (jid: string, filePath: string) => Promise<string | null>;
-  saveFileContent: (jid: string, filePath: string, content: string) => Promise<boolean>;
+  saveFileContent: (
+    jid: string,
+    filePath: string,
+    content: string,
+  ) => Promise<boolean>;
+}
+
+export interface FileListingState {
+  ownerId: string | null;
+  jid: string;
+  path: string;
+  requestId: number;
+  loading: boolean;
+  error: string | null;
+}
+
+/** Errors describe one authorized directory read, never a global operation. */
+export function fileListingKey(
+  ownerId: string | null,
+  jid: string,
+  path: string,
+): string {
+  return JSON.stringify([ownerId, jid, path]);
+}
+
+let listingOwner = useAuthStore.getState().user?.id ?? null;
+let listingOwnerEpoch = 0;
+let listingRequestSequence = 0;
+const latestListingRequests = new Map<string, number>();
+
+function syncListingOwner(ownerId: string | null) {
+  if (listingOwner === ownerId) return;
+  listingOwner = ownerId;
+  listingOwnerEpoch += 1;
+  latestListingRequests.clear();
+  useFileStore.setState({
+    files: {},
+    currentPath: {},
+    listings: {},
+    loading: false,
+    error: null,
+  });
+}
+
+function anyListingLoading(listings: Record<string, FileListingState>) {
+  return Object.values(listings).some((listing) => listing.loading);
 }
 
 export function toBase64Url(str: string): string {
@@ -49,50 +112,165 @@ export function toBase64Url(str: string): string {
 export const useFileStore = create<FileState>((set, get) => ({
   files: {},
   currentPath: {},
+  listings: {},
   loading: false,
   uploading: false,
   uploadProgress: null,
   error: null,
 
-  loadFiles: async (jid: string, path?: string) => {
-    set({ loading: true, error: null });
+  loadFiles: async (jid: string, path?: string, isCurrent?: () => boolean) => {
+    const ownerId = useAuthStore.getState().user?.id ?? null;
+    syncListingOwner(ownerId);
+    if (!ownerId || (isCurrent && !isCurrent())) return;
+    const ownerEpoch = listingOwnerEpoch;
+    const targetPath = path !== undefined ? path : get().currentPath[jid] || '';
+    const key = fileListingKey(ownerId, jid, targetPath);
+    const requestId = ++listingRequestSequence;
+    latestListingRequests.set(jid, requestId);
+    const current = () =>
+      listingOwnerEpoch === ownerEpoch &&
+      useAuthStore.getState().user?.id === ownerId &&
+      latestListingRequests.get(jid) === requestId &&
+      (!isCurrent || isCurrent());
+    set((state) => {
+      const listings = Object.fromEntries(
+        Object.entries(state.listings).map(([existingKey, listing]) => [
+          existingKey,
+          listing.jid === jid && listing.loading
+            ? { ...listing, loading: false }
+            : listing,
+        ]),
+      );
+      listings[key] = {
+        ownerId,
+        jid,
+        path: targetPath,
+        requestId,
+        loading: true,
+        error: null,
+      };
+      return {
+        listings,
+        loading: anyListingLoading(listings),
+        ...(!isCurrent ? { error: null } : {}),
+      };
+    });
     try {
-      const targetPath = path !== undefined ? path : (get().currentPath[jid] || '');
       const params = new URLSearchParams();
       if (targetPath) params.set('path', targetPath);
 
       const data = await api.get<{ files: FileEntry[]; currentPath: string }>(
-        `/api/groups/${encodeURIComponent(jid)}/files?${params}`
+        `/api/groups/${encodeURIComponent(jid)}/files?${params}`,
       );
 
-      set((s) => ({
-        files: { ...s.files, [jid]: data.files },
-        currentPath: { ...s.currentPath, [jid]: data.currentPath },
-        loading: false,
-      }));
+      if (!current()) return;
+      set((state) => {
+        const canonicalKey = fileListingKey(ownerId, jid, data.currentPath);
+        const completed = {
+          ownerId,
+          jid,
+          path: targetPath,
+          requestId,
+          loading: false,
+          error: null,
+        };
+        const listings = {
+          ...state.listings,
+          [key]: completed,
+          [canonicalKey]: { ...completed, path: data.currentPath },
+        };
+        return {
+          files: { ...state.files, [jid]: data.files },
+          currentPath: { ...state.currentPath, [jid]: data.currentPath },
+          listings,
+          loading: anyListingLoading(listings),
+        };
+      });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to load files';
+      if (!current()) return;
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' &&
+              err !== null &&
+              'message' in err &&
+              typeof err.message === 'string'
+            ? err.message
+            : '文件列表加载失败，请重试。';
       console.error('Failed to load files:', err);
-      set({ loading: false, error: msg });
+      set((state) => {
+        const listings = {
+          ...state.listings,
+          [key]: {
+            ownerId,
+            jid,
+            path: targetPath,
+            requestId,
+            loading: false,
+            error: msg,
+          },
+        };
+        return {
+          listings,
+          loading: anyListingLoading(listings),
+          ...(!isCurrent ? { error: msg } : {}),
+        };
+      });
+    } finally {
+      // A caller can leave while its directory read is in flight. Settle only
+      // that still-current request, without touching a successor or new owner.
+      if (
+        listingOwnerEpoch === ownerEpoch &&
+        useAuthStore.getState().user?.id === ownerId &&
+        latestListingRequests.get(jid) === requestId &&
+        get().listings[key]?.loading
+      ) {
+        set((state) => {
+          const listings = {
+            ...state.listings,
+            [key]: { ...state.listings[key], loading: false },
+          };
+          return { listings, loading: anyListingLoading(listings) };
+        });
+      }
     }
   },
 
-  uploadFiles: async (jid: string, files: File[], basePath?: string) => {
+  uploadFiles: async (
+    jid: string,
+    files: File[],
+    basePath?: string,
+    scope?: {
+      isCurrent: () => boolean;
+      onProgress: (progress: UploadProgress) => void;
+    },
+  ) => {
     if (files.length === 0) return false;
 
     const total = files.length;
     const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-    set({
-      uploading: true,
-      uploadProgress: { total, completed: 0, currentFile: files[0].name, totalBytes, uploadedBytes: 0 },
+    const updateProgress = (progress: UploadProgress) => {
+      if (scope) {
+        if (scope.isCurrent()) scope.onProgress(progress);
+      } else set({ uploadProgress: progress });
+    };
+    if (!scope) set({ uploading: true });
+    updateProgress({
+      total,
+      completed: 0,
+      currentFile: files[0].name,
+      totalBytes,
+      uploadedBytes: 0,
     });
 
-    const targetBase = basePath !== undefined ? basePath : (get().currentPath[jid] || '');
+    const targetBase =
+      basePath !== undefined ? basePath : get().currentPath[jid] || '';
     const apiUrl = `/api/groups/${encodeURIComponent(jid)}/files`;
     let uploadedBytes = 0;
 
     try {
       for (let i = 0; i < files.length; i++) {
+        if (scope && !scope.isCurrent()) return false;
         const file = files[i];
 
         // For folder uploads, webkitRelativePath = "folderName/sub/file.txt"
@@ -107,8 +285,12 @@ export const useFileStore = create<FileState>((set, get) => ({
           }
         }
 
-        set({
-          uploadProgress: { total, completed: i, currentFile: file.name, totalBytes, uploadedBytes },
+        updateProgress({
+          total,
+          completed: i,
+          currentFile: file.name,
+          totalBytes,
+          uploadedBytes,
         });
 
         const formData = new FormData();
@@ -124,28 +306,35 @@ export const useFileStore = create<FileState>((set, get) => ({
 
         uploadedBytes += file.size;
 
-        set({
-          uploadProgress: { total, completed: i + 1, currentFile: i + 1 < total ? files[i + 1].name : '', totalBytes, uploadedBytes },
+        updateProgress({
+          total,
+          completed: i + 1,
+          currentFile: i + 1 < total ? files[i + 1].name : '',
+          totalBytes,
+          uploadedBytes,
         });
       }
 
       // Reload file list
-      await get().loadFiles(jid, targetBase);
-      return true;
+      if (scope && !scope.isCurrent()) return false;
+      await get().loadFiles(jid, targetBase, scope?.isCurrent);
+      return !scope || scope.isCurrent();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to upload files';
       console.error('Failed to upload files:', err);
-      set({ error: msg });
+      if (!scope) set({ error: msg });
       return false;
     } finally {
-      set({ uploading: false, uploadProgress: null });
+      if (!scope) set({ uploading: false, uploadProgress: null });
     }
   },
 
   deleteFile: async (jid: string, filePath: string) => {
     try {
       const encoded = toBase64Url(filePath);
-      await api.delete(`/api/groups/${encodeURIComponent(jid)}/files/${encoded}`);
+      await api.delete(
+        `/api/groups/${encodeURIComponent(jid)}/files/${encoded}`,
+      );
 
       const currentPath = get().currentPath[jid] || '';
       await get().loadFiles(jid, currentPath);
@@ -167,7 +356,8 @@ export const useFileStore = create<FileState>((set, get) => ({
 
       await get().loadFiles(jid, parentPath);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to create directory';
+      const msg =
+        err instanceof Error ? err.message : 'Failed to create directory';
       console.error('Failed to create directory:', err);
       set({ error: msg });
     }
@@ -185,7 +375,7 @@ export const useFileStore = create<FileState>((set, get) => ({
     try {
       const encoded = toBase64Url(filePath);
       const data = await api.get<{ content: string }>(
-        `/api/groups/${encodeURIComponent(jid)}/files/content/${encoded}`
+        `/api/groups/${encodeURIComponent(jid)}/files/content/${encoded}`,
       );
       return data.content;
     } catch (err) {
@@ -199,7 +389,10 @@ export const useFileStore = create<FileState>((set, get) => ({
   saveFileContent: async (jid: string, filePath: string, content: string) => {
     try {
       const encoded = toBase64Url(filePath);
-      await api.put(`/api/groups/${encodeURIComponent(jid)}/files/content/${encoded}`, { content });
+      await api.put(
+        `/api/groups/${encodeURIComponent(jid)}/files/content/${encoded}`,
+        { content },
+      );
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save file';
@@ -209,3 +402,8 @@ export const useFileStore = create<FileState>((set, get) => ({
     }
   },
 }));
+
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id)
+    syncListingOwner(state.user?.id ?? null);
+});

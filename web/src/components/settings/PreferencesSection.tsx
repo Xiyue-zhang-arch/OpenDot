@@ -8,6 +8,7 @@ import {
   Moon,
   Palette,
   RotateCcw,
+  Smartphone,
   Sun,
 } from 'lucide-react';
 
@@ -30,6 +31,7 @@ import {
   type FollowUpPreference,
 } from '../../lib/follow-up-preferences';
 import { SettingsCard as Section } from './SettingsCard';
+import { PocketStatusEntry } from '../../features/pocket/PocketPanel';
 
 const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: '浅色', icon: Sun },
@@ -354,6 +356,14 @@ export function PreferencesSection() {
 
       <DesktopNotificationSection />
       <RouteRestoreSection />
+
+      <Section
+        icon={Smartphone}
+        title="服务端连接与跨设备接续"
+        desc="查看当前与服务端的实时连接状态，或打开跨设备接续面板"
+      >
+        <PocketStatusEntry variant="section" />
+      </Section>
     </div>
   );
 }

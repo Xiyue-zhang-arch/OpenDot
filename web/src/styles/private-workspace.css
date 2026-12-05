@@ -1,0 +1,373 @@
+/* Identity and tools share the reference's quiet two-line workspace header. */
+.dot-workspace-header {
+  position: relative;
+  z-index: 21;
+}
+
+.dot-workspace-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot-workspace-title-row h2 {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.dot-workspace-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  max-width: 220px;
+  overflow: hidden;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dot-workspace-model-chip {
+  max-width: 160px;
+  border-color: transparent;
+  background: var(--brand-50);
+  color: var(--accent);
+}
+
+.dot-workspace-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 1px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dot-workspace-runtime {
+  white-space: nowrap;
+}
+
+.dot-workspace-subtitle .chat-technical-summary {
+  min-width: 0;
+}
+
+.dot-workspace-subtitle summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dot-workspace-header .chat-technical-summary[open] > div {
+  top: calc(100% + 6px);
+  left: 24px;
+  right: auto;
+  width: min(540px, calc(100% - 48px));
+  box-shadow: var(--elev-raised);
+}
+
+.dot-workspace-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 7px;
+  min-width: 36px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dot-workspace-action:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.dot-workspace-action:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.dot-workspace-context {
+  background: var(--bg);
+  box-shadow: -8px 0 28px rgb(0 0 0 / 0.04);
+}
+
+.dot-context-identity {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 18px;
+}
+
+.dot-context-name {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.dot-context-workspace {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dot-context-facts {
+  display: grid;
+  flex-shrink: 0;
+  gap: 8px;
+  margin: 0 16px 16px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dot-context-facts:empty {
+  display: none;
+}
+
+.dot-context-facts > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.dot-context-facts dt {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.dot-context-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  color: var(--text-primary);
+}
+
+.dot-context-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 12px 10px;
+}
+
+.dot-context-nav > button {
+  width: auto;
+  min-height: 36px;
+  flex: 1 0 auto;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.dot-context-nav > button > .flex-1 {
+  flex: initial;
+}
+
+.dot-context-nav > button > svg:last-child:not(:first-child),
+.dot-context-nav > button > span:last-child:not(.flex-1) {
+  display: none;
+}
+
+.dot-context-nav > button[aria-current='page'] {
+  color: var(--accent);
+  background: var(--brand-50);
+}
+
+@media (min-width: 1101px) {
+  .private-conversation:has(.dot-workspace-context:not([aria-hidden='true'])) {
+    padding-right: 320px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .dot-workspace-context-chip {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .dot-workspace-model-chip,
+  .dot-workspace-runtime,
+  .dot-workspace-action > span {
+    display: none;
+  }
+
+  .dot-workspace-action {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+  }
+
+  .dot-workspace-memory-action {
+    display: none;
+  }
+
+  .dot-workspace-subtitle {
+    font-size: 11px;
+  }
+
+  .dot-context-nav > button {
+    min-height: 44px;
+  }
+}
+
+/* Feishu reference: a calm title band followed by real conversation views. */
+.private-conversation.feishu-private-conversation
+  .conversation-header.dot-workspace-header {
+  display: block;
+  flex-shrink: 0;
+  min-height: 100px;
+  padding: 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.feishu-private-heading {
+  min-height: 64px;
+  padding-block: 10px 6px;
+}
+
+.feishu-private-heading .dot-workspace-title-row h2 {
+  font-size: 18px;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+}
+
+.feishu-conversation-avatar {
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-50);
+}
+
+.feishu-private-heading .dot-workspace-chip {
+  max-width: 180px;
+  border: 0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: var(--surface-2);
+}
+
+.feishu-private-heading .dot-workspace-model-chip {
+  background: var(--brand-50);
+}
+
+.feishu-conversation-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 24px 8px 80px;
+}
+
+.feishu-conversation-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.feishu-conversation-tabs > button:hover {
+  background: var(--surface-hover);
+}
+
+.feishu-conversation-tabs > button[aria-pressed='true'] {
+  background: var(--brand-50);
+  color: var(--accent);
+}
+
+.feishu-conversation-tabs > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.feishu-conversation-tabs > button[aria-label='查看会话文件'] > svg {
+  color: #d49a15;
+}
+
+.feishu-private-conversation .dot-workspace-subtitle {
+  gap: 10px;
+  color: var(--text-tertiary);
+}
+
+.feishu-private-conversation .feishu-mobile-create {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .feishu-private-heading .dot-workspace-model-chip {
+    max-width: 120px;
+  }
+
+  .feishu-conversation-tabs {
+    padding-left: 72px;
+  }
+}
+
+@media (max-width: 767px) {
+  .private-conversation.feishu-private-conversation
+    .conversation-header.dot-workspace-header {
+    min-height: 108px;
+  }
+
+  .feishu-private-heading {
+    min-height: 64px;
+    padding-block: 6px;
+  }
+
+  .feishu-private-heading .dot-workspace-title-row h2 {
+    font-size: 16px;
+  }
+
+  .feishu-conversation-avatar {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .feishu-conversation-tabs {
+    min-height: 44px;
+    gap: 4px;
+    padding: 0 12px 4px;
+  }
+
+  .feishu-conversation-tabs > button {
+    min-width: 66px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 359px) {
+  .feishu-private-heading .feishu-conversation-avatar {
+    display: none;
+  }
+}

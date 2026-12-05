@@ -1,0 +1,71 @@
+/* Page chrome uses the shared interface face; message prose keeps its own font. */
+.product-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  min-width: 0;
+  font-family: var(--font-interface, var(--font-sans));
+}
+
+.product-page-header__copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.product-page-header .product-page-header__title {
+  margin: 0;
+  color: var(--fg-strong);
+  font-family: var(--font-interface, var(--font-sans));
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.35;
+}
+
+.product-page-header__subtitle {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.8;
+}
+
+.product-page-header__actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.product-page-header__actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 639px) {
+  .product-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .product-page-header__copy,
+  .product-page-header__actions {
+    width: 100%;
+  }
+
+  .product-page-header .product-page-header__title {
+    font-size: 24px;
+  }
+
+  .product-page-header__actions {
+    justify-content: flex-start;
+  }
+}

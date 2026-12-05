@@ -114,7 +114,9 @@ export function SettingsPage() {
       if (SYSTEM_TABS.includes(raw) && !canManageSystemConfig)
         return defaultTab;
       if (
-        (raw === 'main-agent' || raw === 'host-integration' || raw === 'observability') &&
+        (raw === 'main-agent' ||
+          raw === 'host-integration' ||
+          raw === 'observability') &&
         currentUser?.role !== 'admin'
       ) {
         return defaultTab;

@@ -1,3 +1,4 @@
+import { extractErrorMessage } from '../utils/error';
 import { create } from 'zustand';
 import { api } from '../api/client';
 
@@ -369,7 +370,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
         error: null,
       });
     } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : String(err) });
+      set({ loading: false, error: extractErrorMessage(err) });
     }
   },
 
@@ -378,7 +379,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<UserBalance>('/api/billing/my/balance');
       set({ balance: data });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -406,7 +407,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
           : null,
       }));
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -424,7 +425,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
         plan: data.plan ?? get().plan,
       });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -436,7 +437,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       }>(`/api/billing/my/transactions?limit=${limit}&offset=${offset}`);
       set({ transactions: data.transactions, transactionsTotal: data.total });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -445,7 +446,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<QuotaCheckResult>('/api/billing/my/quota');
       set({ quota: data });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -460,7 +461,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       get().loadMyUsage();
       return { success: true, message: data.message };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = extractErrorMessage(err);
       return { success: false, message: msg };
     }
   },
@@ -470,7 +471,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<{ plans: BillingPlan[] }>('/api/billing/plans');
       set({ plans: data.plans });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -479,7 +480,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       await api.patch('/api/billing/my/auto-renew', { auto_renew: autoRenew });
       get().loadMySubscription();
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       throw err;
     }
   },
@@ -490,7 +491,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       get().loadMySubscription();
       get().loadMyQuota();
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       throw err;
     }
   },
@@ -502,7 +503,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       );
       set({ dailyUsage: data.history });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -539,7 +540,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<{ plans: BillingPlan[] }>('/api/billing/admin/plans');
       set({ plans: data.plans, loading: false, error: null });
     } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : String(err) });
+      set({ loading: false, error: extractErrorMessage(err) });
     }
   },
 
@@ -570,7 +571,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       );
       set({ allUsers: data.users });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -599,7 +600,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       );
       set({ redeemCodes: data.codes });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -625,7 +626,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<{ logs: BillingAuditLog[]; total: number }>(url);
       set({ auditLogs: data.logs, auditLogsTotal: data.total });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -634,7 +635,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<RevenueStats>('/api/billing/admin/revenue');
       set({ revenue: data });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -678,7 +679,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       const data = await api.get<DashboardData>('/api/billing/admin/dashboard');
       set({ dashboardData: data });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -689,7 +690,7 @@ export const useBillingStore = create<BillingState>((set, get) => ({
       );
       set({ revenueTrend: data.trend });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 

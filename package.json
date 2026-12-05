@@ -25,7 +25,7 @@
     "test:personal-agent-live": "node --import tsx scripts/test-personal-agent-live.ts",
     "test:bot-team-live": "node --import tsx scripts/test-personal-agent-live.ts --bot-team",
     "test:durable-zen-real-model": "node --use-env-proxy --import tsx scripts/test-durable-zen-smoke.ts",
-    "dev:all": "npx concurrently --timestamp-format \"yyyy-MM-dd HH:mm:ss.SSS\" -n backend,frontend -c blue,green \"npm run dev\" \"npm run dev:web\"",
+    "dev:all": "npx concurrently --timestamp-format \"yyyy-MM-dd HH:mm:ss.SSS\" -n backend,frontend,smart-home -c blue,green,magenta \"npm run dev\" \"npm run dev:web\" \"npm run smart-home:mcp\"",
     "dev:web": "cd web && npm run dev",
     "build:web": "cd web && npm run build",
     "build:all": "node scripts/run-node-cli.mjs concurrently --group -n backend,web,agent-runner \"npm run build\" \"npm run build:web\" \"npm --prefix container/agent-runner run build\"",
@@ -36,7 +36,11 @@
     "desktop:dev": "npm run desktop:build && electron electron",
     "desktop:package": "npm run build:all && npm run desktop:build && electron-builder --projectDir electron --config electron-builder.yml",
     "desktop:package:dir": "npm run build:all && npm run desktop:build && electron-builder --dir --projectDir electron --config electron-builder.yml",
-    "test:cloud-authority": "node scripts/run-node-cli.mjs vitest run --config vitest.cloud-authority.config.ts"
+    "test:cloud-authority": "node scripts/run-node-cli.mjs vitest run --config vitest.cloud-authority.config.ts",
+    "smart-home:mcp": "tsx apps/smart-home-mcp/src/index.ts",
+    "build:smart-home": "tsc --noEmit -p apps/smart-home-mcp/tsconfig.json",
+    "test:smart-home-mcp": "tsx scripts/smart-home-mcp-smoke.ts",
+    "start:all": "npx concurrently --timestamp-format \"yyyy-MM-dd HH:mm:ss.SSS\" -n backend,smart-home -c blue,magenta \"npm start\" \"npm run smart-home:mcp\""
   },
   "dependencies": {
     "@earendil-works/chord": "1.3.0",
@@ -45,6 +49,7 @@
     "@earendil-works/pi-durable": "1.3.0",
     "@hono/node-server": "^2.0.12",
     "@larksuiteoapi/node-sdk": "^1.58.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "adm-zip": "^0.6.0",
     "baileys": "^7.0.0-rc13",
     "bcryptjs": "^3.0.3",
@@ -103,11 +108,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/helsome/OpenDot.git"
+    "url": "git+https://github.com/Xiyue-zhang-arch/OpenDot.git"
   },
-  "homepage": "https://github.com/helsome/OpenDot#readme",
+  "homepage": "https://github.com/Xiyue-zhang-arch/OpenDot#readme",
   "bugs": {
-    "url": "https://github.com/helsome/OpenDot/issues"
+    "url": "https://github.com/Xiyue-zhang-arch/OpenDot/issues"
   },
   "author": "helson",
   "keywords": [

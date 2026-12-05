@@ -69,10 +69,7 @@ function toRuntimeInput(
   };
 }
 
-export function toStreamEvent(
-  event: RuntimeEvent,
-  containerInput: ContainerInput,
-): StreamEvent | undefined {
+function mapRuntimeStreamEvent(event: RuntimeEvent): StreamEvent | undefined {
   switch (event.type) {
     case 'model_observation':
       return {
@@ -215,6 +212,22 @@ export function toStreamEvent(
     case 'result':
       return undefined;
   }
+}
+
+export function toStreamEvent(
+  event: RuntimeEvent,
+  containerInput: ContainerInput,
+): StreamEvent | undefined {
+  const mapped = mapRuntimeStreamEvent(event);
+  if (!mapped) return undefined;
+  // The Pi-only entry does not use the legacy runner's emit decorator. Carry
+  // the host's exact attempt identity so Web's stream fence can accept deltas
+  // without admitting delayed output from a replaced run.
+  return {
+    ...mapped,
+    turnId: containerInput.turnId,
+    queryRunId: containerInput.queryRunId,
+  };
 }
 
 function emitRuntimeEvent(

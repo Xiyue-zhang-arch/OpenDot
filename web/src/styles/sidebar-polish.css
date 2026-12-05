@@ -1,0 +1,124 @@
+/* A quieter desktop rail, using OpenDot's existing surfaces and identity data.
+   Mobile navigation and the compact icon rail retain their existing behavior. */
+@media (min-width: 768px) {
+  .product-sidebar-nav.sidebar-polished {
+    gap: 2px;
+    padding-block: 14px 10px;
+    background: var(--sidebar-background);
+    border-right-color: var(--border-soft);
+    font-family:
+      'DM Sans',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      'PingFang SC',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+
+  .sidebar-polished:not(.is-rail) .product-brand {
+    gap: 10px;
+    margin-bottom: 12px;
+    padding-inline: 8px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+  }
+
+  .sidebar-polished:not(.is-rail) .product-brand img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .product-sidebar-nav.sidebar-polished .conversation-search {
+    gap: 8px;
+    min-height: 44px;
+    margin-block: 0 10px;
+    padding-inline: 10px 2px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .sidebar-polished .conversation-search > button:first-child {
+    gap: 11px;
+    color: var(--text-tertiary);
+  }
+
+  .sidebar-polished .conversation-search .product-icon-action {
+    width: 36px;
+    min-width: 36px;
+    height: 44px;
+    color: var(--text-secondary);
+  }
+
+  .sidebar-polished .conversation-search:focus-within {
+    background: var(--bg);
+    box-shadow: 0 0 0 2px var(--brand-100);
+  }
+
+  .sidebar-polished .conversation-rail-list {
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-default) transparent;
+    scrollbar-gutter: stable;
+  }
+
+  .sidebar-polished .conversation-rail-list::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  .sidebar-polished .conversation-rail-list::-webkit-scrollbar-thumb {
+    border-radius: var(--radius-pill);
+    background: var(--border-default);
+  }
+
+  .sidebar-polished:not(.is-rail) .product-nav-section {
+    margin: 19px 10px 7px;
+    font-size: 11px;
+    font-weight: 550;
+    line-height: 1.4;
+    letter-spacing: 0.065em;
+    color: var(--text-tertiary);
+  }
+
+  .sidebar-polished .conversation-rail-list > .product-nav-section:first-child {
+    margin-top: 8px;
+  }
+
+  .sidebar-polished:not(.is-rail) .sidebar-polish-dot-row {
+    position: relative;
+    padding-block: 8px;
+  }
+
+  /* Keep existing message context available to assistive technology without
+     turning every Dot into a two-line row. */
+  .sidebar-polished .sidebar-polish-dot-row .conversation-rail-preview {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sidebar-polished .attention-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding-inline: 6px;
+    border-radius: var(--radius-pill);
+    color: var(--accent);
+    background: var(--brand-50);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .sidebar-polished [aria-label='账号菜单'] {
+    margin-top: 10px;
+  }
+}

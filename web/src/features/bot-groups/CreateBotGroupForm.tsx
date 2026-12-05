@@ -32,6 +32,7 @@ export function CreateBotGroupForm({
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [enabled, setEnabled] = useState(false);
+  const [handoffsEnabled, setHandoffsEnabled] = useState(false);
   const [hasWorkspace, setHasWorkspace] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,13 +41,16 @@ export function CreateBotGroupForm({
     let alive = true;
     setLoading(true);
     setEnabled(false);
+    setHandoffsEnabled(false);
     setChoices([]);
     setSelected([]);
     setSearch('');
     setHasWorkspace(false);
     setName('');
     Promise.all([
-      api.get<{ enabled: boolean }>('/api/bot-groups/availability'),
+      api.get<{ enabled: boolean; handoffs_enabled?: boolean }>(
+        '/api/bot-groups/availability',
+      ),
       api.get<{
         profiles: DotChoice[];
         workspaces: { jid: string }[];
@@ -55,6 +59,7 @@ export function CreateBotGroupForm({
       .then(([availability, options]) => {
         if (!alive || useAuthStore.getState().user?.id !== actor) return;
         setEnabled(availability.enabled);
+        setHandoffsEnabled(availability.handoffs_enabled === true);
         setChoices(options.profiles);
         setSelected(
           options.profiles.filter((dot) => dot.is_default).map((dot) => dot.id),
@@ -91,7 +96,7 @@ export function CreateBotGroupForm({
       navigate('/bot-groups/' + encodeURIComponent(reply.receipt.group_id));
   };
   const control =
-    'mt-1 block min-h-11 w-full rounded-lg border bg-background px-3 text-base';
+    'mt-1 block min-h-11 w-full scroll-mb-20 rounded-lg border bg-background px-3 text-base';
   const visible = choices.filter((dot) =>
     getAgentProfileDisplayName(dot.name)
       .toLocaleLowerCase()
@@ -209,6 +214,8 @@ export function CreateBotGroupForm({
       </fieldset>
       <p className="text-xs text-muted-foreground">
         Dot 默认可阅读群内消息并回复；文件和工具等额外能力之后再设置。
+        {handoffsEnabled &&
+          '创建后可点击“允许 Dot 相互回应”开启讨论，发送消息后才开始使用模型。'}
       </p>
       {loading && (
         <p role="status" className="text-sm text-muted-foreground">

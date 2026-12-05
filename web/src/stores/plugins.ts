@@ -1,3 +1,4 @@
+import { extractErrorMessage } from '../utils/error';
 import { create } from 'zustand';
 import { api } from '../api/client';
 
@@ -62,7 +63,7 @@ export const usePluginsStore = create<PluginsState>((set, get) => ({
     } catch (err) {
       set({
         loading: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: extractErrorMessage(err),
       });
     }
   },
@@ -79,7 +80,7 @@ export const usePluginsStore = create<PluginsState>((set, get) => ({
     } catch (err) {
       set({
         scanning: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: extractErrorMessage(err),
       });
       throw err;
     }
@@ -91,7 +92,7 @@ export const usePluginsStore = create<PluginsState>((set, get) => ({
       set({ error: null });
       await get().loadPlugins();
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       throw err;
     }
   },
@@ -106,7 +107,7 @@ export const usePluginsStore = create<PluginsState>((set, get) => ({
       await get().loadPlugins();
       return { removedEnabled: result.removedEnabled };
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       throw err;
     }
   },

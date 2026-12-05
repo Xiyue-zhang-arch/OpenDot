@@ -1,5 +1,5 @@
 import { appIconUrl } from './brand';
-const DEFAULT_AGENT_NAME = 'Miniclaw';
+const DEFAULT_AGENT_NAME = 'OpenDot';
 
 export interface AgentDisplayIdentity {
   name: string;

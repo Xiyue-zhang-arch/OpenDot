@@ -239,6 +239,7 @@ export function MainComputerApprovals({ jid }: { jid: string }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
     setSessionId(null);
     if (!owner) return;
     const refresh = () => {
@@ -249,12 +250,19 @@ export function MainComputerApprovals({ jid }: { jid: string }) {
         .then((value) => {
           if (live) setSessionId(value.sessionId);
         })
-        .catch(() => {
-          if (live) setSessionId(null);
+        .catch((error: { status?: number }) => {
+          if (!live) return;
+          setSessionId(null);
+          // Cross-owner or unavailable workspace main computer routes return
+          // 403/404; stop polling instead of repeating doomed requests.
+          if (error?.status === 403 || error?.status === 404) {
+            clearInterval(timer);
+            timer = undefined;
+          }
         });
     };
     refresh();
-    const timer = setInterval(refresh, 2000);
+    timer = setInterval(refresh, 2000);
     return () => {
       live = false;
       clearInterval(timer);

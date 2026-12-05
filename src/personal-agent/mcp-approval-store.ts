@@ -16,6 +16,7 @@ import type { McpDispatchConnection } from '../mcp-client.js';
 import { McpDeliveryError } from '../mcp-errors.js';
 import { getHostObservability } from './host-observability.js';
 import { computerApprovalTier } from './computer-approval-policy.js';
+import { isComputerTaskOwnedConversation } from './computer-tasks/request-store.js';
 
 function observeMcpReceipt(
   approval: McpApproval,
@@ -163,12 +164,21 @@ function sourceKey(intent: McpCallIntent) {
 }
 function assertRuntime(intent: McpCallIntent) {
   const runtime = requireProductRuntime(intent.session_id, intent.owner_id);
+  const ownedComputerChild =
+    intent.source.runtime === 'pi-durable' &&
+    runtime.conversation_id !== intent.source.conversation_id &&
+    isComputerTaskOwnedConversation(
+      intent.session_id,
+      intent.owner_id,
+      intent.source.conversation_id,
+    );
   if (
     runtime.state === 'blocked' ||
     runtime.workspace_jid !== intent.workspace_jid ||
     runtime.runtime_kind !== intent.source.runtime ||
     (intent.source.runtime === 'pi-durable' &&
-      runtime.conversation_id !== intent.source.conversation_id)
+      runtime.conversation_id !== intent.source.conversation_id &&
+      !ownedComputerChild)
   )
     throw new Error('MCP runtime scope unavailable');
   return runtime;
@@ -602,6 +612,40 @@ export function cancelMcpApprovalsForTask(
       AND EXISTS(SELECT 1 FROM json_each(product_mcp_calls.intent_json,'$.source.ancestor_task_ids') WHERE value=?)`,
       )
       .run(Date.now(), sessionId, ownerId, taskId).changes;
+  })();
+}
+
+/** Cancel only MCP approvals belonging to a single ComputerTask child conversation. */
+export function cancelComputerTaskMcpApprovals(
+  sessionId: string,
+  ownerId: string,
+  conversationId: number,
+  resolution = 'computer-task-fenced',
+): string[] {
+  if (getProductRuntime(sessionId)?.owner_user_id !== ownerId)
+    throw new Error('MCP cancellation scope unavailable');
+  z.number().int().positive().parse(conversationId);
+  return db().transaction(() => {
+    const rows = db()
+      .prepare(
+        `SELECT id FROM product_mcp_calls
+         WHERE session_id=? AND owner_user_id=? AND source_runtime='pi-durable'
+           AND json_extract(intent_json,'$.source.conversation_id')=?
+           AND state IN ('pending','approved','dispatching')`,
+      )
+      .all(sessionId, ownerId, conversationId) as { id: string }[];
+    if (!rows.length) return [];
+    db()
+      .prepare(
+        `UPDATE product_mcp_calls
+         SET state=CASE WHEN state='dispatching' THEN 'uncertain' ELSE 'cancelled' END,
+             resolution=?,settled_at=?
+         WHERE session_id=? AND owner_user_id=? AND source_runtime='pi-durable'
+           AND json_extract(intent_json,'$.source.conversation_id')=?
+           AND state IN ('pending','approved','dispatching')`,
+      )
+      .run(resolution, Date.now(), sessionId, ownerId, conversationId);
+    return rows.map((r) => r.id);
   })();
 }
 

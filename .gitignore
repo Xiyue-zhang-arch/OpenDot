@@ -55,6 +55,7 @@ test-results/
 # Local verification artifacts (not product/documentation assets)
 /admin-mail-*.png
 /inbox-after-readall.png
+/career-artifacts/
 
 # Local tooling metadata
 .claude/

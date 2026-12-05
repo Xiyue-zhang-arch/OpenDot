@@ -20,12 +20,11 @@ describe('stable Bot identity', () => {
   });
 });
 
-test('custom colors remain safe CSS values with a readable face', () => {
+test('custom colors remain safe body pigments without overriding theme-readable eyes', () => {
   expect(avatarColor('#123')).toEqual({
     '--avatar-shell': '#123',
-    '--avatar-ink': '#f1f4f8',
   });
-  expect(avatarColor('#fafafa')?.['--avatar-ink']).toBe('#202c3c');
+  expect(avatarColor('#fafafa')).toEqual({ '--avatar-shell': '#fafafa' });
   expect(avatarColor('url(https://example.invalid/a)')).toBeUndefined();
 });
 

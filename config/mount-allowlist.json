@@ -4,6 +4,11 @@
       "path": "~",
       "allowReadWrite": true,
       "description": "Full home directory access"
+    },
+    {
+      "path": "D:\\文献阅读",
+      "allowReadWrite": true,
+      "description": "论文文献目录"
     }
   ],
   "blockedPatterns": [],

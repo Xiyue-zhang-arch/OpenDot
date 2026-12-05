@@ -31,12 +31,12 @@ export function AboutSection() {
         <div className="flex items-center gap-3">
           <Github className="w-4 h-4 text-muted-foreground shrink-0" />
           <a
-            href="https://github.com/helsome/OpenDot"
+            href="https://github.com/Xiyue-zhang-arch/OpenDot"
             target="_blank"
             rel="noopener noreferrer"
             className="text-sm text-primary hover:text-primary/80 inline-flex items-center gap-1"
           >
-            helsome/OpenDot
+            Xiyue-zhang-arch/OpenDot
             <ExternalLink className="w-3 h-3" />
           </a>
         </div>

@@ -21,7 +21,7 @@ import {
   pendingDiscussionTurn,
   targetGrant,
 } from './discussion-store.js';
-import type { DiscussionRun, GroupDotSession } from './discussion-types.js';
+import type { DiscussionRun } from './discussion-types.js';
 import type { BotRuntimeGrant } from './handoff-types.js';
 import {
   listProductInputs,

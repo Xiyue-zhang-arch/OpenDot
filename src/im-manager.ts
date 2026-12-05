@@ -25,19 +25,13 @@ import type {
   DiscordChannelInfo,
   DiscordGuildInfo,
 } from './discord.js';
-import { type FeishuConnectionConfig } from './feishu.js';
+
 import type { FeishuConversationPlan } from './feishu-conversation-policy.js';
-import type { TelegramConnectionConfig } from './telegram.js';
-import type { QQConnectionConfig } from './qq.js';
-import type {
-  WeChatConnectionConfig,
-  WeChatConnectionState,
-} from './wechat.js';
-import type { DingTalkConnectionConfig } from './dingtalk.js';
-import type { DiscordConnectionConfig } from './discord.js';
+
+import type { WeChatConnectionState } from './wechat.js';
+
 import {
   getWhatsAppAuthDir,
-  type WhatsAppConnectionConfig,
   type WhatsAppConnectionState,
 } from './whatsapp.js';
 import { rm } from 'fs/promises';
@@ -432,6 +426,21 @@ export class IMConnectionManager {
             },
           }
         : {}),
+      ...(opts.onInboundTask
+        ? {
+            onInboundTask: (
+              input: Parameters<
+                NonNullable<IMChannelConnectOpts['onInboundTask']>
+              >[0],
+            ) =>
+              inboundAllowed()
+                ? opts.onInboundTask!({
+                    ...input,
+                    chatJid: scope(input.chatJid),
+                  })
+                : Promise.resolve(true),
+          }
+        : {}),
       ...(opts.onFollowUpMessage
         ? {
             onFollowUpMessage: (
@@ -768,7 +777,7 @@ export class IMConnectionManager {
     text: string,
     localImagePaths?: string[],
     options?: ChannelMessageDeliveryOptions,
-  ): Promise<void> {
+  ): Promise<void | string> {
     const channelType = getChannelType(jid);
     if (!channelType) {
       logger.debug({ jid }, 'Unknown channel type for JID, skip sending');
@@ -781,10 +790,10 @@ export class IMConnectionManager {
       throw new Error(`No IM channel available for ${jid} (${channelType})`);
     }
     if (options) {
-      await channel.sendMessage(chatId, text, localImagePaths, options);
+      return channel.sendMessage(chatId, text, localImagePaths, options);
     } else {
       // Preserve the historical three-argument connector call shape.
-      await channel.sendMessage(chatId, text, localImagePaths);
+      return channel.sendMessage(chatId, text, localImagePaths);
     }
   }
 
@@ -1394,6 +1403,7 @@ export class IMConnectionManager {
         sourceJid?: string;
       } | null;
       onAgentMessage?: (baseChatJid: string, agentId: string) => void;
+      onInboundTask?: IMChannelConnectOpts['onInboundTask'];
       isChatAuthorized?: (jid: string) => boolean;
       onPairAttempt?: (
         jid: string,
@@ -1444,6 +1454,7 @@ export class IMConnectionManager {
         onAgentMessage: options?.onAgentMessage,
         isChatAuthorized: options?.isChatAuthorized,
         onPairAttempt: options?.onPairAttempt,
+        onInboundTask: options?.onInboundTask,
         onWeChatConnectionStateChange: options?.onConnectionStateChange,
       },
       options?.accountId,
@@ -1956,6 +1967,15 @@ export class IMConnectionManager {
   isWeChatConnected(userId: string): boolean {
     const conn = this.connections.get(userId);
     return this.hasConnectedType(conn, 'wechat');
+  }
+
+  canSendWeChatMessage(jid: string): boolean {
+    if (getChannelType(jid) !== 'wechat') return false;
+    const channel = this.findChannelForJid(jid, 'wechat');
+    return (
+      channel?.isConnected() === true &&
+      channel.canSendTo?.(extractProviderTarget(jid)) === true
+    );
   }
 
   isDingTalkConnected(userId: string): boolean {

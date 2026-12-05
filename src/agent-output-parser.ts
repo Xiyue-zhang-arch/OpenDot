@@ -65,6 +65,9 @@ function findJsonObjectEnd(buf: string, start: number): number {
 // ─── Stdout Stream Parser ────────────────────────────────────────────
 
 export interface StdoutParserState {
+  /** An authority gate rejected output; callers must not treat the run as successful. */
+  admissionDenied: boolean;
+  admission?: OutputAdmission;
   stdout: string;
   stdoutTruncated: boolean;
   parseBuffer: string;
@@ -81,16 +84,57 @@ export interface StdoutParserState {
   hasInterruptedOutput: boolean;
 }
 
+/** Shared, terminal, server-only admission for both output streams. */
+export class OutputAdmission {
+  #denied = false;
+  #scrubbers = new Set<() => void>();
+  constructor(
+    private readonly mayExpose: () => boolean,
+    private readonly onDenied: () => void,
+  ) {}
+  get denied() {
+    return this.#denied;
+  }
+  register(scrub: () => void) {
+    this.#scrubbers.add(scrub);
+    if (this.#denied) scrub();
+  }
+  allows(): boolean {
+    if (this.#denied) return false;
+    try {
+      if (this.mayExpose() === true) return true;
+    } catch {
+      /* fail closed */
+    }
+    this.#denied = true;
+    for (const scrub of this.#scrubbers) {
+      try {
+        scrub();
+      } catch {
+        /* continue scrubbing the other stream */
+      }
+    }
+    try {
+      this.onDenied();
+    } catch {
+      /* denial remains terminal */
+    }
+    return false;
+  }
+}
+
 export interface StdoutParserOptions {
   groupName: string;
   /** Label used in log messages, e.g. "Container" or "Host agent" */
   label: string;
   onOutput?: (output: ContainerOutput) => Promise<void>;
   resetTimeout: () => void;
+  admission?: OutputAdmission;
 }
 
 export function createStdoutParserState(): StdoutParserState {
   return {
+    admissionDenied: false,
     stdout: '',
     stdoutTruncated: false,
     parseBuffer: '',
@@ -109,7 +153,16 @@ export function attachStdoutHandler(
   state: StdoutParserState,
   opts: StdoutParserOptions,
 ): void {
+  state.admission = opts.admission;
+  opts.admission?.register(() => {
+    state.admissionDenied = true;
+    state.parseBuffer = '';
+    state.stdout = '';
+    state.newSessionId = undefined;
+    state.providerFailureDetail = undefined;
+  });
   stream.on('data', (data) => {
+    if (opts.admission && !opts.admission.allows()) return;
     const chunk = data.toString();
 
     // Always accumulate for logging
@@ -299,10 +352,15 @@ export function attachStdoutHandler(
         const onOutputFn = opts.onOutput;
         const parsedForCallback = parsed;
         state.outputChain = state.outputChain
-          .then(() => onOutputFn(parsedForCallback))
+          .then(() => {
+            if (opts.admission && !opts.admission.allows()) return;
+            return onOutputFn(parsedForCallback);
+          })
           .catch((err) => {
             logger.error(
-              { group: opts.groupName, err },
+              opts.admission
+                ? { group: opts.groupName }
+                : { group: opts.groupName, err },
               'onOutput callback error',
             );
           });
@@ -314,12 +372,15 @@ export function attachStdoutHandler(
 // ─── Stderr Handler ──────────────────────────────────────────────────
 
 export interface StderrState {
+  admissionDenied: boolean;
+  admission?: OutputAdmission;
   stderr: string;
   stderrTruncated: boolean;
 }
 
 export function createStderrState(): StderrState {
   return {
+    admissionDenied: false,
     stderr: '',
     stderrTruncated: false,
   };
@@ -331,14 +392,24 @@ export function attachStderrHandler(
   groupName: string,
   /** Log context key: { container: folder } or { host: folder } */
   logContext: Record<string, string>,
+  guardedStdout?: StdoutParserState,
 ): void {
+  const admission = guardedStdout?.admission;
+  if (guardedStdout && !admission)
+    throw new Error('Shared output admission unavailable');
+  state.admission = admission;
+  admission?.register(() => {
+    state.admissionDenied = true;
+    state.stderr = '';
+  });
   stream.on('data', (data) => {
+    if (admission && !admission.allows()) return;
     const chunk = data.toString();
     // Runner-side operational failures are prefixed so they survive the
     // debug-level default; without this they are invisible in production
     // (observed: every workspace-memory snapshot failure was dropped).
     const hasRunnerWarning = chunk.includes('[agent-runner:warn]');
-    if (hasRunnerWarning || logger.isLevelEnabled('debug')) {
+    if (!admission && (hasRunnerWarning || logger.isLevelEnabled('debug'))) {
       const lines = chunk.trim().split('\n');
       for (const line of lines) {
         if (!line) continue;
@@ -396,6 +467,23 @@ export interface CloseHandlerContext {
   ) => { result: string | null; error: string };
 }
 
+/** Recheck at every finalization boundary, including queued callbacks. */
+function rejectDeniedOutput(ctx: CloseHandlerContext): boolean {
+  ctx.stdoutState.admission?.allows();
+  ctx.stderrState.admission?.allows();
+  if (!ctx.stdoutState.admissionDenied && !ctx.stderrState.admissionDenied)
+    return false;
+  ctx.stdoutState.stdout = '';
+  ctx.stdoutState.parseBuffer = '';
+  ctx.stderrState.stderr = '';
+  ctx.resolvePromise({
+    status: 'error',
+    result: null,
+    error: 'Runner output authority unavailable',
+  });
+  return true;
+}
+
 /**
  * Handle the 'close' event for timeout case.
  * Returns true if this was a timeout (caller should return early).
@@ -406,6 +494,7 @@ export function handleTimeoutClose(
   duration: number,
   timedOut: boolean,
 ): boolean {
+  if (rejectDeniedOutput(ctx)) return true;
   if (!timedOut) return false;
 
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
@@ -450,6 +539,8 @@ export function writeRunLog(
   code: number | null,
   duration: number,
 ): string {
+  ctx.stdoutState.admission?.allows();
+  ctx.stderrState.admission?.allows();
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   fs.mkdirSync(ctx.logsDir, { recursive: true });
   const logFile = path.join(ctx.logsDir, `${ctx.filePrefix}-${timestamp}.log`);
@@ -469,8 +560,11 @@ export function writeRunLog(
   ];
 
   const isError = code !== 0;
-  const { stderr, stderrTruncated } = ctx.stderrState;
-  const { stdout, stdoutTruncated } = ctx.stdoutState;
+  const gated = !!(ctx.stdoutState.admission || ctx.stderrState.admission);
+  const stderr = gated ? '' : ctx.stderrState.stderr;
+  const stdout = gated ? '' : ctx.stdoutState.stdout;
+  const { stderrTruncated } = ctx.stderrState;
+  const { stdoutTruncated } = ctx.stdoutState;
 
   const LOG_TAIL_LIMIT = 4000;
   const stderrLog =
@@ -501,7 +595,8 @@ export function writeRunLog(
   );
 
   if (isVerbose || isError) {
-    logLines.push(``, `=== Input ===`, JSON.stringify(ctx.input, null, 2));
+    if (!gated)
+      logLines.push(``, `=== Input ===`, JSON.stringify(ctx.input, null, 2));
     if (ctx.extraVerboseLines) {
       logLines.push(``, ...ctx.extraVerboseLines);
     }
@@ -556,6 +651,7 @@ export function handleNonZeroExit(
   duration: number,
   logFile: string,
 ): boolean {
+  if (rejectDeniedOutput(ctx)) return true;
   if (code === 0) return false;
 
   const exitLabel =
@@ -565,7 +661,15 @@ export function handleNonZeroExit(
   // Graceful interrupt: agent emitted 'interrupted' status before exiting.
   if (ctx.stdoutState.hasInterruptedOutput && ctx.onOutput) {
     logger.info(
-      { group: ctx.groupName, code, signal, duration, newSessionId },
+      {
+        group: ctx.groupName,
+        code,
+        signal,
+        duration,
+        ...(!ctx.stdoutState.admission && !ctx.stderrState.admission
+          ? { newSessionId }
+          : {}),
+      },
       `${ctx.label} exited after interrupt (treating as success)`,
     );
     waitForOutputChain(
@@ -573,6 +677,7 @@ export function handleNonZeroExit(
       ctx.groupName,
       `${ctx.filePrefix} interrupt path`,
       () => {
+        if (rejectDeniedOutput(ctx)) return;
         ctx.resolvePromise({
           status: 'success',
           result: null,
@@ -600,7 +705,15 @@ export function handleNonZeroExit(
 
     if (hadOutput) {
       logger.info(
-        { group: ctx.groupName, signal, code, duration, newSessionId },
+        {
+          group: ctx.groupName,
+          signal,
+          code,
+          duration,
+          ...(!ctx.stdoutState.admission && !ctx.stderrState.admission
+            ? { newSessionId }
+            : {}),
+        },
         `${ctx.label} terminated by signal (user stop / graceful shutdown)`,
       );
       waitForOutputChain(
@@ -608,6 +721,7 @@ export function handleNonZeroExit(
         ctx.groupName,
         `${ctx.filePrefix} force-kill path`,
         () => {
+          if (rejectDeniedOutput(ctx)) return;
           ctx.resolvePromise({
             status: 'success',
             result: null,
@@ -629,7 +743,8 @@ export function handleNonZeroExit(
   }
 
   // Build error output
-  const { stderr } = ctx.stderrState;
+  const gated = !!(ctx.stdoutState.admission || ctx.stderrState.admission);
+  const stderr = gated ? '' : ctx.stderrState.stderr;
   const enriched = ctx.enrichError
     ? ctx.enrichError(stderr, exitLabel)
     : {
@@ -644,13 +759,14 @@ export function handleNonZeroExit(
       signal,
       duration,
       stderr,
-      stdout: ctx.stdoutState.stdout,
+      stdout: gated ? '' : ctx.stdoutState.stdout,
       logFile,
     },
     `${ctx.label} exited with error`,
   );
 
   const finalizeError = () => {
+    if (rejectDeniedOutput(ctx)) return;
     ctx.resolvePromise({
       status: 'error',
       result: enriched.result,
@@ -682,6 +798,7 @@ export function handleSuccessClose(
   ctx: CloseHandlerContext,
   duration: number,
 ): void {
+  if (rejectDeniedOutput(ctx)) return;
   const { newSessionId, outputChain } = ctx.stdoutState;
 
   // Streaming mode: wait for output chain to settle
@@ -693,13 +810,21 @@ export function handleSuccessClose(
       ctx.groupName,
       `${ctx.filePrefix} success path`,
       () => {
+        if (rejectDeniedOutput(ctx)) return;
         // Propagate 'closed' status so the host can distinguish a _close-interrupted
         // exit from a normal completion and avoid committing the message cursor.
         const finalStatus = hasClosedOutput
           ? ('closed' as const)
           : ('success' as const);
         logger.info(
-          { group: ctx.groupName, duration, newSessionId, finalStatus },
+          {
+            group: ctx.groupName,
+            duration,
+            finalStatus,
+            ...(!ctx.stdoutState.admission && !ctx.stderrState.admission
+              ? { newSessionId }
+              : {}),
+          },
           `${ctx.label} completed (streaming mode)`,
         );
         ctx.resolvePromise({
@@ -740,32 +865,39 @@ function parseLegacyOutput(ctx: CloseHandlerContext): void {
 
     const output: ContainerOutput = JSON.parse(jsonLine);
 
+    const gated = !!(ctx.stdoutState.admission || ctx.stderrState.admission);
     logger.info(
-      {
-        group: ctx.groupName,
-        duration: Date.now() - ctx.startTime,
-        status: output.status,
-        hasResult: !!output.result,
-      },
+      gated
+        ? { group: ctx.groupName, duration: Date.now() - ctx.startTime }
+        : {
+            group: ctx.groupName,
+            duration: Date.now() - ctx.startTime,
+            status: output.status,
+            hasResult: !!output.result,
+          },
       `${ctx.label} completed`,
     );
 
     ctx.resolvePromise(output);
   } catch (err) {
+    const gated = !!(ctx.stdoutState.admission || ctx.stderrState.admission);
     logger.error(
-      {
-        group: ctx.groupName,
-        stdout,
-        stderr: ctx.stderrState.stderr,
-        error: err,
-      },
+      gated
+        ? { group: ctx.groupName }
+        : {
+            group: ctx.groupName,
+            stdout,
+            stderr: ctx.stderrState.stderr,
+            error: err,
+          },
       `Failed to parse ${ctx.filePrefix} output`,
     );
-
     ctx.resolvePromise({
       status: 'error',
       result: null,
-      error: `Failed to parse ${ctx.filePrefix} output: ${err instanceof Error ? err.message : String(err)}`,
+      error: gated
+        ? `Failed to parse ${ctx.filePrefix} output`
+        : `Failed to parse ${ctx.filePrefix} output: ${err instanceof Error ? err.message : String(err)}`,
     });
   }
 }

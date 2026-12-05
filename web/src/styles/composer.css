@@ -1,0 +1,237 @@
+/* Shared conversation composer. Submission, drafts and capabilities stay in
+   their existing components; this file owns the surface and tool geometry. */
+.conversation-dock {
+  width: min(100% - 48px, 1000px);
+}
+
+.chat-message-composer {
+  padding: 0;
+  background: transparent;
+}
+
+.chat-composer-frame {
+  width: 100%;
+  max-width: 1000px;
+  margin-inline: auto;
+}
+
+.chat-composer-surface,
+.conversation-dock [data-input-surface].chat-composer-surface,
+.chief-input-surface.chat-composer-surface,
+.group-composer.chat-composer-surface {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg-strong);
+  box-shadow: 0 2px 8px rgb(24 35 55 / 0.025);
+  transition: border-color var(--motion-fast);
+}
+
+.chat-composer-surface:focus-within,
+.conversation-dock [data-input-surface].chat-composer-surface:focus-within,
+.chief-input-surface.chat-composer-surface:focus-within,
+.group-composer.chat-composer-surface:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--brand-50);
+}
+
+.chief-composer {
+  max-width: 760px;
+}
+
+.chat-composer-textarea-wrap {
+  padding: 0;
+}
+
+.chat-composer-surface .chat-composer-textarea,
+.group-mention-composer .chat-composer-textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 140px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg-strong);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+  box-shadow: none;
+}
+
+.chat-composer-textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+.chat-composer-surface .chat-composer-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.chat-composer-toolbar,
+.chief-input-footer.chat-composer-toolbar,
+.group-composer-toolbar.chat-composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 0;
+}
+
+.chat-composer-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chat-composer-tools > button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+.chat-composer-submit,
+.chief-input-footer > .chat-composer-submit,
+.group-send.chat-composer-submit {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-on);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    transform var(--motion-fast);
+}
+
+.chat-composer-submit:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.chat-composer-submit:disabled,
+.chief-input-footer > .chat-composer-submit:disabled,
+.group-send.chat-composer-submit:disabled {
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.chat-composer-submit[aria-label='停止当前运行']:not(:disabled) {
+  background: var(--fg-strong);
+  color: var(--bg);
+}
+
+.chat-composer-submit[aria-label='停止当前运行']:hover:not(:disabled) {
+  background: var(--fg);
+}
+
+.chat-composer-submit:focus-visible,
+.chat-composer-tools > button:focus-visible,
+.chat-composer-mention-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.group-composer-toolbar.chat-composer-toolbar {
+  padding-right: 42px;
+}
+
+.group-send.chat-composer-submit {
+  right: 14px;
+  bottom: 10px;
+}
+
+.chat-composer-mention-action.product-icon-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chat-composer-mentions {
+  margin-top: 4px;
+}
+
+.chat-composer-mentions > button {
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+@media (max-width: 767px) {
+  /* Preserve the dock's existing visual-viewport and safe-area positioning. */
+  .conversation-dock {
+    width: calc(100% - 20px);
+  }
+
+  .chat-composer-surface,
+  .conversation-dock [data-input-surface].chat-composer-surface,
+  .chief-input-surface.chat-composer-surface,
+  .group-composer.chat-composer-surface {
+    padding: 12px 12px 10px;
+  }
+
+  .chat-composer-surface .chat-composer-textarea,
+  .group-mention-composer .chat-composer-textarea {
+    font-size: 16px;
+  }
+
+  .group-send.chat-composer-submit {
+    right: 12px;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .chat-composer-toolbar,
+  .chief-input-footer.chat-composer-toolbar,
+  .group-composer-toolbar.chat-composer-toolbar {
+    min-height: 44px;
+  }
+
+  .chat-composer-submit,
+  .chief-input-footer > .chat-composer-submit,
+  .group-send.chat-composer-submit,
+  .chat-composer-tools > button,
+  .chat-composer-mention-action.product-icon-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .chat-composer-submit,
+  .chief-input-footer > .chat-composer-submit,
+  .group-send.chat-composer-submit,
+  .chat-composer-tools > button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .group-composer-toolbar.chat-composer-toolbar {
+    padding-right: 52px;
+  }
+}

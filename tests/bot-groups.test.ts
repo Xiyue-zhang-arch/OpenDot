@@ -751,6 +751,152 @@ test('ordinary unmentioned chat targets a selected group Dot when the default Do
   expect(groupChatTargets(id, [])).toEqual([research]);
 });
 
+test('group mentions accept the displayed default Dot name and its legacy alias without granting execution authority', async () => {
+  const { canonicalHandoffMentions } =
+    await import('../src/bot-groups/handoff-store.js');
+  const previousName = db.getAgentProfile(chief)!.name;
+  try {
+    db.updateAgentProfile(chief, 'alice', { name: 'Mydot' });
+    const { group } = await create();
+    await invite(group.id, 'bob');
+    expect(
+      snapshot(group.id).members.find((m) => m.subject_id === chief)
+        ?.display_name,
+    ).toBe('Mydot');
+    vi.stubEnv('MINICLAW_BOT_HANDOFFS', 'true');
+    for (const name of ['Mydot', 'mYdOt', 'Chief', 'cHiEf']) {
+      const content = `@${name} Please arrange today's tasks.`;
+      const response = await call(
+        `/${group.id}/messages`,
+        'POST',
+        { content, mentions: [chief] },
+        'bob',
+      );
+      expect(response.status).toBe(202);
+      expect((await response.json()).snapshot.messages.at(-1)).toMatchObject({
+        author_id: 'bob',
+        content,
+        mentions: [chief],
+      });
+      expect(snapshot(group.id).handoffs).toEqual([]);
+    }
+    expect(
+      canonicalHandoffMentions(group.id, '@Mydot @Chief Same target.', [chief]),
+    ).toEqual([chief]);
+    db.updateAgentProfile(chief, 'alice', { name: 'Coordinator' });
+    expect(
+      canonicalHandoffMentions(
+        group.id,
+        '@Coordinator Use the current name.',
+        [],
+      ),
+    ).toEqual([chief]);
+    expect(
+      canonicalHandoffMentions(
+        group.id,
+        '@Chief The legacy alias still works.',
+        [],
+      ),
+    ).toEqual([chief]);
+    expect(() =>
+      canonicalHandoffMentions(
+        group.id,
+        '@Mydot The previous name is stale.',
+        [],
+      ),
+    ).toThrow('BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS');
+  } finally {
+    db.updateAgentProfile(chief, 'alice', { name: previousName });
+  }
+});
+
+test.each(['Mydot', 'Chief'])(
+  'group mentions reject ambiguous default Dot names or aliases even with an explicit selection: %s',
+  async (name) => {
+    const { canonicalHandoffMentions } =
+      await import('../src/bot-groups/handoff-store.js');
+    const previousChiefName = db.getAgentProfile(chief)!.name;
+    const previousResearchName = db.getAgentProfile(research)!.name;
+    try {
+      db.updateAgentProfile(chief, 'alice', { name: 'Mydot' });
+      db.updateAgentProfile(research, 'alice', { name });
+      const id = groups.createBotGroup('alice', randomUUID(), {
+        name: 'Ambiguous names',
+        bot_profile_ids: [chief, research],
+      }).group_id;
+      vi.stubEnv('MINICLAW_BOT_HANDOFFS', 'true');
+      expect(() =>
+        canonicalHandoffMentions(id, `@${name} Do not guess the recipient.`, [
+          chief,
+        ]),
+      ).toThrow('BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS');
+      const response = await call(`/${id}/messages`, 'POST', {
+        content: `@${name} Do not guess the recipient.`,
+        mentions: [chief],
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        code: 'BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS',
+      });
+      expect(snapshot(id).group.message_count).toBe(0);
+    } finally {
+      db.updateAgentProfile(chief, 'alice', { name: previousChiefName });
+      db.updateAgentProfile(research, 'alice', { name: previousResearchName });
+    }
+  },
+);
+
+test('group mentions retain explicit selection conflicts and reject absent or disabled group members', async () => {
+  const { canonicalHandoffMentions } =
+    await import('../src/bot-groups/handoff-store.js');
+  const previousName = db.getAgentProfile(chief)!.name;
+  try {
+    db.updateAgentProfile(chief, 'alice', { name: 'Mydot' });
+    const { group } = await create();
+    vi.stubEnv('MINICLAW_BOT_HANDOFFS', 'true');
+    expect(() =>
+      canonicalHandoffMentions(group.id, '@Mydot Conflicting selection.', [
+        research,
+      ]),
+    ).toThrow('BOT_HANDOFF_MENTION_CONFLICT');
+    expect(() =>
+      canonicalHandoffMentions(
+        group.id,
+        '@Researcher This Dot is not in the group.',
+        [],
+      ),
+    ).toThrow('BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS');
+    const absent = await call(`/${group.id}/messages`, 'POST', {
+      content: 'An explicit ID cannot invite a Dot.',
+      mentions: [research],
+    });
+    expect(absent.status).toBe(400);
+    expect(await absent.json()).toMatchObject({
+      code: 'BOT_GROUP_MENTION_UNAVAILABLE',
+    });
+    const member = snapshot(group.id).members.find(
+      (m) => m.subject_id === chief,
+    )!;
+    expect(
+      (
+        await call(`/${group.id}/members/${member.id}`, 'PATCH', {
+          expected_revision: revision(group.id),
+          state: 'disabled',
+        })
+      ).status,
+    ).toBe(200);
+    for (const name of ['Mydot', 'Chief'])
+      expect(() =>
+        canonicalHandoffMentions(group.id, `@${name} Disabled member.`, [
+          chief,
+        ]),
+      ).toThrow('BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS');
+    expect(snapshot(group.id).group.message_count).toBe(0);
+  } finally {
+    db.updateAgentProfile(chief, 'alice', { name: previousName });
+  }
+});
+
 test('explicit membership shares the Group timeline without granting another administrator or Workspace access', async () => {
   const { group } = await create();
   expect((await call(`/${group.id}`, 'GET', undefined, 'eve')).status).toBe(
@@ -777,6 +923,38 @@ test('explicit membership shares the Group timeline without granting another adm
   expect(
     (await (await call('/', 'GET', undefined, 'eve')).json()).groups,
   ).toEqual([]);
+});
+
+test('a shared Group member cannot bind a WeChat entry or commission a task through the Owner account', async () => {
+  const { group } = await create();
+  await invite(group.id, 'bob');
+  expect(
+    (await call(`/${group.id}/channel-bindings`, 'GET', undefined, 'bob'))
+      .status,
+  ).toBe(403);
+  expect((await call(`/${group.id}/channel-bindings`)).status).toBe(200);
+  const body = {
+    channel_account_id: randomUUID(),
+    source_jid: 'wechat:unpaired-peer',
+    profile_id: chief,
+  };
+  expect(
+    (await call(`/${group.id}/channel-bindings`, 'POST', body, 'bob')).status,
+  ).toBe(403);
+  expect(
+    (await call(`/${group.id}/channel-bindings`, 'POST', body)).status,
+  ).toBe(409);
+  expect(
+    (
+      await call(
+        `/${group.id}/channel-bindings/fake/tasks`,
+        'POST',
+        { content: 'Do not dispatch' },
+        'bob',
+      )
+    ).status,
+  ).toBe(403);
+  expect(snapshot(group.id).group.message_count).toBe(0);
 });
 test('lost acknowledgements retry the same message/sequence; changed and cross-Group request keys cannot append', async () => {
   const first = await create(),

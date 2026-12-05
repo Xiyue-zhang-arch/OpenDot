@@ -244,6 +244,10 @@ test('product shell preserves real Bot, Group, Goal and approval views on deskto
             animations: 'disabled',
             scale: 'css',
           });
+          // The composer intentionally ignores Enter for 200 ms after IME
+          // composition ends, so that confirming a character cannot send or
+          // select a mention. This is the subsequent deliberate key press.
+          await page.waitForTimeout(220);
           await composer.press('Enter');
           await expect(
             page.getByRole('button', { name: '移除 @Miniclaw ×', exact: true }),
@@ -475,17 +479,21 @@ test('product shell preserves real Bot, Group, Goal and approval views on deskto
         if (!mobile) {
           await page.setViewportSize({ width: 1000, height: 900 });
           const rail = page.getByRole('navigation', { name: '桌面导航' });
-          expect((await rail.boundingBox())!.width).toBe(68);
-          const toggle = page.getByRole('button', {
-            name: '展开侧栏',
-            exact: true,
-          });
-          await toggle.click();
+          await expect(rail).not.toHaveClass(/is-rail/);
+          await rail
+            .getByRole('button', { name: '收起侧栏', exact: true })
+            .click();
+          await expect(rail).toHaveClass(/is-rail/);
           await expect(
-            page.getByRole('dialog', { name: '导航与会话' }),
+            rail.getByRole('button', { name: 'Dot 和对话', exact: true }),
           ).toBeVisible();
-          await page.keyboard.press('Escape');
-          await expect(toggle).toBeFocused();
+          await expect(
+            rail.getByRole('button', { name: '新建 Dot', exact: true }),
+          ).toBeVisible();
+          await rail
+            .getByRole('button', { name: '展开侧栏', exact: true })
+            .click();
+          await expect(rail).not.toHaveClass(/is-rail/);
         }
       } finally {
         await context.close();

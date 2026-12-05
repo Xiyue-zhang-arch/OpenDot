@@ -120,7 +120,7 @@ export function DurableQueue({
       {pending && (
         <button
           className="min-h-11 rounded-lg border px-3"
-          disabled={inactive || busy || !snapshot}
+          disabled={busy || !snapshot}
           onClick={() => void send(pending)}
         >
           使用原回执核对队列操作
@@ -133,7 +133,7 @@ export function DurableQueue({
               key={item.submissionId}
               className="rounded-lg border p-2 text-sm"
             >
-              <p>
+              <p className="break-words">
                 {item.mode === 'steer' ? 'Steer' : 'Queue'}：{item.content}
               </p>
               {item.inputId && (

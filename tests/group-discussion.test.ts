@@ -25,6 +25,8 @@ const db = await import('../src/db.js');
 const groups = await import('../src/bot-groups/store.js');
 const handoffs = await import('../src/bot-groups/handoff-store.js');
 const discussions = await import('../src/bot-groups/discussion-store.js');
+const inputs = await import('../src/personal-agent/product-runtime-store.js');
+const approvals = await import('../src/personal-agent/approval-store.js');
 let profileId = '';
 beforeAll(() => {
   db.initDatabase();
@@ -65,6 +67,7 @@ function fixture(
   max = 24,
   policy: 'coordinator-v1' | 'relay-v1' = 'coordinator-v1',
   rootQuestion = 'ROOT_QUESTION',
+  toolCapabilities: string[] = [],
 ) {
   const id = groups.createBotGroup('alice', randomUUID(), {
     workspace_jid: 'web:alice',
@@ -89,7 +92,7 @@ function fixture(
       )!.revision,
       runtime_kind: 'node-durable',
       max_model_attempts: 2,
-      tool_capabilities: [],
+      tool_capabilities: toolCapabilities,
     },
     () => ({ configFingerprint: 'f'.repeat(64), providerId: 'fixture-model' }),
   );
@@ -298,6 +301,79 @@ test('a waiting Dot is parked, stays in awaiting, and a provisional finish keeps
   expect(discussions.discussionTurns(f.run.id)).toHaveLength(1);
   expect(discussions.discussionTurns(f.run.id)[0].state).toBe('pending');
 });
+
+test.each(['completed', 'failed'] as const)(
+  'a parked %s native input rejoins without replaying an uncertain tool effect',
+  (state) => {
+    const f = fixture(24, 'coordinator-v1', 'ROOT_QUESTION', [
+      'create_approved_artifact',
+    ]);
+    const turn = discussions.prepareDiscussionTurn(f.run.id, f.provision)!;
+    const earlier = inputs.admitProductInput(
+      turn.session_id,
+      randomUUID(),
+      JSON.parse(turn.payload),
+      () => {},
+    );
+    inputs.markProductInputSubmitted(earlier.id, 1);
+    inputs.finishProductInput(earlier.id, true, () => {});
+    const input = inputs.admitProductInput(
+      turn.session_id,
+      turn.request_id,
+      JSON.parse(turn.payload),
+      () => {},
+    );
+    inputs.markProductInputSubmitted(input.id, 2);
+    const approval = approvals.requestArtifactApproval(
+      turn.session_id,
+      1,
+      'effect requires reconciliation',
+    );
+    approvals.decideProductApproval(
+      'alice',
+      approval.id,
+      approval.parameters_digest,
+      'approve',
+      randomUUID(),
+    );
+    approvals.beginApprovedArtifact(approval.id, 'alice');
+    approvals.finishApprovedArtifact(approval.id, 'alice', false);
+    expect(discussions.parkDiscussionTurn(turn.id, 'approval')).toBe(true);
+    // Completed history from this same Session cannot unblock this input.
+    expect(discussions.discussionTurnWaitReason(turn.session_id)).toBe(
+      'approval',
+    );
+
+    inputs.finishProductInput(input.id, state === 'completed', () => {});
+
+    expect(
+      discussions.discussionTurnWaitReason(turn.session_id),
+    ).toBeUndefined();
+    const resumed = discussions.prepareDiscussionTurn(f.run.id, f.provision)!;
+    expect(resumed).toMatchObject({
+      id: turn.id,
+      request_id: turn.request_id,
+      session_id: turn.session_id,
+      parked_at: null,
+    });
+    expect(discussions.discussionTurns(f.run.id)).toHaveLength(1);
+    expect(approvals.getProductApproval(approval.id, 'alice').state).toBe(
+      'uncertain',
+    );
+    if (state === 'failed') {
+      expect(discussions.settleDiscussionTurn(turn.id)).toBe(true);
+      expect(discussions.getDiscussion(f.run.id)).toMatchObject({
+        status: 'failed',
+        error_code: 'GROUP_DISCUSSION_PROVIDER_FAILED',
+      });
+    } else {
+      // A terminal state alone cannot manufacture the native answer proof.
+      expect(() => discussions.settleDiscussionTurn(turn.id)).toThrow(
+        'GROUP_DISCUSSION_NATIVE_PROOF_MISSING',
+      );
+    }
+  },
+);
 test('bounded context includes only this Group canonical root/recent/delta and no private transcript', () => {
   const f = fixture(),
     other = fixture();

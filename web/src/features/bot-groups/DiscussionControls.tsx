@@ -1,6 +1,6 @@
 import { buildDiscussionSettings } from './discussion-settings';
 import { botGroupErrorMessage } from '../../../../src/bot-groups/errors';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BotGroupSnapshot } from '../../../../src/bot-groups/types';
 
 export function DiscussionSettingsForm({
@@ -32,6 +32,7 @@ export function DiscussionSettingsForm({
   const [maxTurnsPerDot, setMaxTurnsPerDot] = useState(
     initial.max_turns_per_dot,
   );
+  const turnLimitEdited = useRef(false);
   const saved = JSON.stringify(settings);
   const botIds = bots.map((m) => m.subject_id).join('|');
   useEffect(() => {
@@ -43,6 +44,7 @@ export function DiscussionSettingsForm({
     setParticipants(defaults.participant_profile_ids);
     setMaxTurns(defaults.max_turns);
     setMaxTurnsPerDot(defaults.max_turns_per_dot);
+    turnLimitEdited.current = false;
     // Progress observations must not replace the user's unsaved selections.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved, botIds]);
@@ -108,7 +110,19 @@ export function DiscussionSettingsForm({
                     (!snapshot.discussion?.member_inbox_available &&
                       !memberInbox)
                   }
-                  onChange={(e) => setMemberInbox(e.target.checked)}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    setMemberInbox(enabled);
+                    if (!settings && !turnLimitEdited.current) {
+                      setMaxTurnsPerDot(
+                        buildDiscussionSettings(snapshot, {
+                          execution_contract: enabled
+                            ? 'member-inbox-v1'
+                            : 'serial-v1',
+                        }).max_turns_per_dot,
+                      );
+                    }
+                  }}
                 />
                 边工作边互相提问（实验）
               </label>
@@ -208,7 +222,10 @@ export function DiscussionSettingsForm({
             aria-label="每个 Dot 最多发言"
             value={maxTurnsPerDot}
             disabled={!verified}
-            onChange={(e) => setMaxTurnsPerDot(Number(e.target.value))}
+            onChange={(e) => {
+              turnLimitEdited.current = true;
+              setMaxTurnsPerDot(Number(e.target.value));
+            }}
           >
             {[1, 2, 3].map((n) => (
               <option key={n} value={n}>

@@ -54,9 +54,9 @@ html:root.theme-neutral {
   --success-bg: #eaf4ee;
   --warning-bg: #faf2de;
   --error-bg: #faeaed;
-  --sidebar-background: var(--surface);
+  --sidebar-background: #f7f9fc;
   --sidebar-foreground: var(--fg);
-  --sidebar-accent: var(--surface-2);
+  --sidebar-accent: var(--brand-50);
   --sidebar-accent-foreground: var(--fg);
   --radius: var(--radius-control);
   --card: var(--surface);
@@ -138,6 +138,7 @@ html:root.dark.theme-neutral {
   --brand-300: #5872a0;
   --brand-400: #7895c9;
   --sheet-scrim: rgb(0 0 0 / 0.5);
+  --sidebar-background: var(--surface);
 }
 
 @theme inline {
@@ -465,9 +466,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 16px 12px;
+  padding: 18px 14px;
   background: var(--sidebar-background);
-  border-right: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-default);
 }
 .product-sidebar-nav.is-rail {
   width: 68px;
@@ -481,8 +482,8 @@ body {
   min-height: 44px;
   padding: 0 8px;
   margin-bottom: 20px;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 18px;
+  font-weight: 600;
 }
 .product-brand img {
   width: 28px;
@@ -527,6 +528,24 @@ body {
 }
 .product-nav-link[aria-current='page'] {
   font-weight: 500;
+}
+.conversation-header {
+  min-height: 76px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg);
+}
+.product-sidebar-nav .conversation-search {
+  margin-bottom: 12px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+.product-sidebar-nav .product-nav-link {
+  margin-block: 2px;
+}
+.product-sidebar-nav .product-nav-link[aria-current='page'] {
+  color: var(--accent);
 }
 .product-sidebar-nav.is-rail .product-nav-link {
   width: 44px;
@@ -1057,6 +1076,71 @@ body {
   --dock-gap: 12px;
   --dock-keyboard: 0px;
 }
+/* Keep inline status and approvals scrollable above the measured dock. */
+.conversation-accessories:not(:empty) {
+  --accessory-keyboard: var(--dock-keyboard);
+  flex: 0 1 auto;
+  min-height: 0;
+  /* Leave room for history when the available canvas permits it. */
+  max-height: min(
+    40%,
+    max(
+      48px,
+      calc(
+        100% - var(--composer-height) - var(--dock-gap) -
+          var(--accessory-keyboard) - 4px - 96px
+      )
+    )
+  );
+  overflow-y: auto;
+  margin-bottom: calc(
+    var(--composer-height) + var(--dock-gap) + var(--accessory-keyboard) + 4px
+  );
+}
+@media (max-width: 1100px) {
+  .conversation-accessories:not(:empty) {
+    --accessory-keyboard: var(--keyboard-height, 0px);
+  }
+}
+/* When the keyboard leaves little room, keep session controls scrollable
+   instead of letting the expanded strip consume the conversation canvas. */
+@media (max-width: 767px) {
+  .private-conversation:has(
+      .conversation-canvas[data-keyboard-visible='true']
+        > .conversation-accessories:not(:empty)
+    )
+    .conversation-header {
+    padding-block: 0;
+  }
+  .conversation-canvas[data-keyboard-visible='true']:has(
+      > .conversation-accessories:not(:empty)
+    ) {
+    --dock-gap: max(4px, env(safe-area-inset-bottom, 0px));
+  }
+  .conversation-canvas[data-keyboard-visible='true']:has(
+      > .conversation-accessories:not(:empty)
+    )
+    .conversation-dock
+    [data-message-input]
+    textarea {
+    max-height: clamp(
+      36px,
+      calc(100dvh - var(--keyboard-height, 0px) - 340px),
+      144px
+    ) !important;
+    overflow-y: auto !important;
+  }
+  .product-shell-body:has(
+      .conversation-canvas[data-keyboard-visible='true']
+        > .conversation-accessories:not(:empty)
+    )
+    > div:has(> [aria-label='服务端待执行输入']) {
+    max-height: 44px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-block: 0;
+  }
+}
 .conversation-dock {
   position: absolute;
   z-index: 10;
@@ -1072,6 +1156,21 @@ body {
   scroll-padding-bottom: calc(
     var(--composer-height) + var(--dock-gap) + var(--dock-keyboard) + 24px
   );
+}
+/* The accessory region already reserves the dock and keyboard space. */
+.conversation-canvas:has(> .conversation-accessories:not(:empty))
+  [data-conversation-timeline] {
+  padding-bottom: 24px;
+  scroll-padding-bottom: 24px;
+}
+.conversation-canvas .conversation-scroll-actions {
+  bottom: calc(
+    var(--composer-height) + var(--dock-gap) + var(--dock-keyboard) + 12px
+  );
+}
+.conversation-canvas:has(> .conversation-accessories:not(:empty))
+  .conversation-scroll-actions {
+  bottom: 16px;
 }
 .conversation-dock [data-message-input] {
   padding: 0;
@@ -1203,12 +1302,24 @@ body {
 .conversation-dock [data-input-surface] {
   border: 1px solid var(--border);
   border-radius: var(--radius-compact);
-  background: var(--surface);
-  box-shadow: var(--elev-flat);
+  background: var(--bg);
+  box-shadow: 0 3px 16px rgb(19 38 76 / 0.04);
 }
 .conversation-dock [data-input-surface]:focus-within,
 .group-composer:focus-within {
   border-color: var(--accent);
+}
+.conversation-dock [data-input-surface]:focus-within {
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+.conversation-dock [data-input-surface] textarea:focus-visible {
+  /* The containing input surface already provides the keyboard focus ring. */
+  outline: none;
+}
+@media (max-width: 767px) {
+  .conversation-header {
+    min-height: 64px;
+  }
 }
 
 /* Authentication is part of the product, using the same tokens in both themes. */

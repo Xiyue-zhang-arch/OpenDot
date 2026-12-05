@@ -193,6 +193,8 @@ describe('schema version head', () => {
     // v104-v105 add scoped Group feedback and score exports.
     // v106 binds an observed trace to the committed native answer, preserving legacy rows.
     // v107 stores a sanitized terminal failure on Durable product inputs.
-    expect(db.CURRENT_SCHEMA_VERSION).toBe(107);
+    // v110 adds empty collaboration relations; collaboration-schema.test.ts verifies backup and upgrade.
+    // v118 adds Home checkpoints; v119 adds Routine receipts; v120 adds Home fencing; v121 adds private results; v122 adds automatic archive identity; v123 adds Home execution contracts and stop receipts; v124 adds explicit IM entrance bindings.
+    expect(db.CURRENT_SCHEMA_VERSION).toBe(124);
   });
 });

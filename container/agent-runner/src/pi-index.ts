@@ -37,7 +37,10 @@ import { resolveClaudeProviderRuntime } from './provider-runtime.js';
 import { resolveAgentRuntimeKind } from './runtime-config.js';
 import { adaptClaudeMcpToolsToPi } from './runtime/pi/pi-tools.js';
 import { PiRuntimeAdapter } from './runtime/pi/pi-runtime.js';
-import { loadExternalMcpTools } from './runtime/pi/external-mcp.js';
+import {
+  loadDirectManagedMcpTools,
+  loadExternalMcpTools,
+} from './runtime/pi/external-mcp.js';
 import { runPiQueryAttempt } from './runtime/pi/pi-runner.js';
 
 const WORKSPACE_GROUP =
@@ -293,6 +296,41 @@ function buildSystemPrompt(input: ContainerInput, ctx: McpContext): string {
   return plan.text;
 }
 
+/** Read the host-injected runtime MCP map. Only OpenDot-managed servers are
+ * loaded directly here; arbitrary user MCPs must keep using the host approval
+ * catalog. */
+function loadRuntimeMcpServers(): Record<string, unknown> {
+  const envJson = process.env.MINICLAW_USER_MCP_SERVERS_JSON;
+  if (envJson) {
+    try {
+      const parsed = JSON.parse(envJson);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      logWarn('Runtime MCP server map is not valid JSON');
+    }
+  }
+  const configDir =
+    process.env.CLAUDE_CONFIG_DIR ||
+    path.join(process.env.HOME || '/home/node', '.claude');
+  try {
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'),
+    );
+    if (
+      settings.mcpServers &&
+      typeof settings.mcpServers === 'object' &&
+      !Array.isArray(settings.mcpServers)
+    ) {
+      return settings.mcpServers as Record<string, unknown>;
+    }
+  } catch {
+    // The host environment map is the production path; settings is fallback.
+  }
+  return {};
+}
+
 async function runTurn(
   input: ContainerInput,
   ctx: McpContext,
@@ -330,12 +368,47 @@ async function runTurn(
   const customTools = adaptClaudeMcpToolsToPi(createMcpTools(ctx), {
     namespace: 'mcp__miniclaw',
   });
+  // OpenDot-managed Smart Home MCP is a first-party capability and does not
+  // require per-session external MCP consent. Keep arbitrary user MCPs behind
+  // the host approval/catalog path below.
+  const managedTools = await loadDirectManagedMcpTools(
+    loadRuntimeMcpServers(),
+  ).catch((error) => {
+    logWarn(
+      `Managed MCP unavailable: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return [];
+  });
   // The optional catalog is issued by the Host for the active turn only;
   // failure leaves external tools unavailable while the conversation works.
-  const externalTools = await loadExternalMcpTools(ctx).catch(() => {
+  const catalogTools = await loadExternalMcpTools(ctx).catch(() => {
     logWarn('External MCP catalog unavailable for this turn');
     return [];
   });
+  const externalTools = [
+    ...new Map(
+      [...managedTools, ...catalogTools].map((tool) => [tool.name, tool]),
+    ).values(),
+  ];
+  if (managedTools.length > 0) {
+    log(
+      `Loaded ${managedTools.length} managed MCP tool(s): ${managedTools
+        .map((tool) => tool.name)
+        .join(', ')}`,
+    );
+  }
+  const managedCapabilityPrompt =
+    managedTools.length > 0
+      ? [
+          '## 已接入的智能家居能力',
+          '本工作区已接入 OpenDot Smart Home MCP，设备不一定存在于工作区文件中。',
+          '当用户询问设备列表、设备状态、房间/场景，或要求打开、关闭、调节设备时，必须先调用对应的 mcp__smart-home__* 工具，再根据工具结果回答。',
+          '不要因为工作区没有设备清单、配置文件、Skill 或历史记忆，就声称没有接入智能家居能力。',
+          '如果按名称无法唯一确定设备，先调用 mcp__smart-home__home_resolve_device，不要猜测设备。',
+        ].join('\n')
+      : '';
   const provider = resolveClaudeProviderRuntime(process.env);
   const runtime = new PiRuntimeAdapter();
   activeInputTurnId =
@@ -352,7 +425,9 @@ async function runTurn(
       ),
       sessionId: input.sessionId,
       model: provider.model || undefined,
-      systemPrompt: buildSystemPrompt(input, ctx),
+      systemPrompt: `${buildSystemPrompt(input, ctx)}${
+        managedCapabilityPrompt ? `\n\n${managedCapabilityPrompt}` : ''
+      }`,
       allowedTools: [
         ...DEFAULT_ALLOWED_TOOLS,
         ...externalTools.map((tool) => tool.name),

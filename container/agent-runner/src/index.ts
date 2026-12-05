@@ -152,6 +152,10 @@ import { resolveAgentRuntimeKind } from './runtime-config.js';
 import { adaptClaudeMcpToolsToPi } from './runtime/pi/pi-tools.js';
 import { PiRuntimeAdapter } from './runtime/pi/pi-runtime.js';
 import { runPiQueryAttempt } from './runtime/pi/pi-runner.js';
+import {
+  loadDirectManagedMcpTools,
+  loadExternalMcpTools,
+} from './runtime/pi/external-mcp.js';
 
 // 路径解析：优先读取环境变量，降级到容器内默认路径（保持向后兼容）
 const WORKSPACE_GROUP =
@@ -2515,11 +2519,46 @@ async function runQueryAttempt(
       process.env.CLAUDE_CONFIG_DIR || path.join(WORKSPACE_GROUP, '.pi'),
       'sessions',
     );
-    const piCustomTools = mcpToolsContext
-      ? adaptClaudeMcpToolsToPi(createMcpTools(mcpToolsContext), {
-          namespace: 'mcp__miniclaw',
-        })
+    const userMcpServers = activeAgentMcpPolicy.includeUserMcpServers
+      ? loadUserMcpServers()
+      : {};
+    const directMcpTools = activeAgentMcpPolicy.includeUserMcpServers
+      ? await loadDirectManagedMcpTools(userMcpServers)
       : [];
+    const hostMcpTools =
+      mcpToolsContext && activeAgentMcpPolicy.includeUserMcpServers
+        ? await loadExternalMcpTools(mcpToolsContext).catch((error) => {
+            log(
+              `External MCP tools unavailable: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+            return [];
+          })
+        : [];
+    const externalMcpTools = [
+      ...new Map(
+        [...directMcpTools, ...hostMcpTools].map((tool) => [tool.name, tool]),
+      ).values(),
+    ];
+    const piCustomTools = [
+      ...(mcpToolsContext
+        ? adaptClaudeMcpToolsToPi(createMcpTools(mcpToolsContext), {
+            namespace: 'mcp__miniclaw',
+          })
+        : []),
+      ...externalMcpTools,
+    ];
+    const piAllowedTools = [
+      ...allowedTools,
+      ...externalMcpTools.map((tool) => tool.name),
+    ];
+    if (externalMcpTools.length > 0)
+      log(
+        `Loaded ${externalMcpTools.length} external MCP tool(s): ${externalMcpTools
+          .map((tool) => tool.name)
+          .join(', ')}`,
+      );
     const piSkillPaths = [
       path.join(process.env.CLAUDE_CONFIG_DIR || '', 'skills'),
       path.join(WORKSPACE_GROUP, '.claude', 'skills'),
@@ -2534,7 +2573,7 @@ async function runQueryAttempt(
         systemPrompt: systemPromptAppend,
         model: queryModelRuntime.model || undefined,
         thinkingLevel: 'medium',
-        allowedTools,
+        allowedTools: piAllowedTools,
         excludedTools:
           disallowedTools && disallowedTools.length > 0
             ? [...new Set(disallowedTools)]

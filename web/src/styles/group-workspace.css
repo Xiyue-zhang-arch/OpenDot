@@ -1,0 +1,280 @@
+/* The same compact conversation chrome as the public workspace reference.
+   Approval counts and identities come from the verified Group snapshot. */
+.group-conversation-header .group-workspace-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.group-workspace-title-row h1 {
+  min-width: 0;
+}
+
+.group-workspace-mode {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-50);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.group-workspace-mode[data-review='true'] {
+  background: var(--warning-bg);
+  color: var(--warning-foreground);
+}
+
+.group-workspace-members {
+  margin-top: 2px;
+  color: var(--text-tertiary);
+}
+
+.group-workspace-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+}
+
+.group-workspace-sync {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.group-team-button,
+.group-review-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  gap: 7px;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.group-team-button {
+  color: var(--text-secondary);
+}
+
+.group-team-button:hover {
+  background: var(--surface-hover);
+  color: var(--fg-strong);
+}
+
+.group-review-button {
+  border: 1px solid var(--warning-foreground);
+  background: var(--bg);
+  color: var(--warning-foreground);
+}
+
+.group-review-button:hover {
+  background: var(--warning-bg);
+}
+
+.group-team-button:focus-visible,
+.group-review-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.group-settings-panel[data-side='right'] {
+  width: min(440px, calc(100vw - 24px));
+  max-width: 440px;
+}
+
+.group-settings-panel-header {
+  gap: 6px;
+  padding: 20px 64px 18px 24px;
+  background: var(--bg);
+}
+
+.group-panel-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.group-settings-panel-header [data-slot='sheet-title'] {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.group-settings-panel-header [data-slot='sheet-description'] {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.group-settings-scroll {
+  background: var(--bg);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.group-panel-overview {
+  margin: 18px 20px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.group-panel-overview h3 {
+  overflow-wrap: anywhere;
+  color: var(--fg-strong);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.group-panel-overview > p {
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.group-panel-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin-top: 16px;
+}
+
+.group-panel-dots:empty {
+  display: none;
+}
+
+.group-panel-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.group-panel-dot > span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.group-panel-overview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 14px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.group-panel-attention {
+  color: var(--warning-foreground);
+}
+
+.group-settings-scroll > details {
+  margin-inline: 20px;
+  padding-inline: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.group-settings-scroll > details > summary {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.group-member-card {
+  min-width: 0;
+  border-color: var(--border-soft);
+  background: var(--surface);
+}
+
+.group-member-identity {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.group-member-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.group-member-role {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.group-member-status {
+  margin-top: 4px;
+  line-height: 1.6;
+}
+
+.group-member-card[data-member-kind='bot'] .group-member-status {
+  padding-left: 32px;
+}
+
+@media (max-width: 1100px) {
+  .group-workspace-sync {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .group-workspace-actions {
+    gap: 2px;
+  }
+
+  .group-team-button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .group-team-button > span {
+    display: none;
+  }
+
+  .group-review-button {
+    min-width: 44px;
+    min-height: 44px;
+    gap: 4px;
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+
+  .group-review-label {
+    display: none;
+  }
+
+  .group-workspace-mode {
+    display: none;
+  }
+
+  .group-settings-panel-header {
+    padding-left: 20px;
+  }
+}

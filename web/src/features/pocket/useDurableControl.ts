@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import {
+  durableReadinessKey,
+  publishDurableReadiness,
+} from './durable-readiness';
 import { wsManager } from '../../api/ws';
 import { useAuthStore } from '../../stores/auth';
 import type { McpApprovalView } from './SessionMcpTools';
@@ -22,7 +26,7 @@ export type DurableApproval = {
 export type DurableSnapshot = {
   epoch: string;
   revision: number;
-  runtime: { session_id: string; revision: number };
+  runtime: { session_id: string; revision: number; state?: string };
   goal: { status: string } | null;
   executionState: string;
   failure?: DurableFailure | null;
@@ -112,6 +116,11 @@ function readProgress(event: { progress?: unknown }): DurableProgress | null {
     toolStatus:
       typeof progress.toolStatus === 'string' ? progress.toolStatus : null,
     retrying: progress.retrying === true,
+    queueDigest:
+      typeof progress.queueDigest === 'string' &&
+      /^[a-f0-9]{64}$/.test(progress.queueDigest)
+        ? progress.queueDigest
+        : undefined,
     pendingApprovals: Number.isFinite(progress.pendingApprovals)
       ? Number(progress.pendingApprovals)
       : 0,
@@ -141,6 +150,12 @@ export function useDurableControl(
     let dirty = false;
     let connectionGeneration = 0;
     let expected: { epoch: string; revision: number } | null = null;
+    let requiredRevision: number | null = null;
+    let accepted: { epoch: string; revision: number } | null = null;
+    let acceptedQueue: { epoch: string; revision: number } | null = null;
+    let queueFence: { epoch: string; revision: number; digest: string } | null =
+      null;
+    let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
     setState({
       key,
       snapshot: null,
@@ -152,6 +167,23 @@ export function useDurableControl(
       refreshRef.current = async () => {};
       return;
     }
+    const readiness = publishDurableReadiness(
+      durableReadinessKey(owner, jid, sessionId),
+    );
+    // Coalesce high-frequency progress events without waiting for a quiet
+    // stream: queue content and order are only authoritative in the snapshot.
+    const scheduleReconcile = () => {
+      if (!alive || reconcileTimer) return;
+      reconcileTimer = setTimeout(() => {
+        reconcileTimer = undefined;
+        if (document.visibilityState === 'hidden') return;
+        if (inflight) {
+          scheduleReconcile();
+          return;
+        }
+        void refresh();
+      }, 500);
+    };
     const refresh = (): Promise<void> => {
       if (!alive) return Promise.resolve();
       if (inflight) {
@@ -162,6 +194,7 @@ export function useDurableControl(
         do {
           dirty = false;
           const ticket = connectionGeneration;
+          const readinessTicket = readiness.ticket();
           try {
             const snapshot = await api.get<DurableSnapshot>(
               `/api/groups/${encodeURIComponent(jid)}/sessions/${encodeURIComponent(sessionId)}/runtime`,
@@ -170,14 +203,74 @@ export function useDurableControl(
               throw new Error('Invalid snapshot');
             if (ticket !== connectionGeneration) continue;
             if (
-              expected &&
-              (expected.epoch !== snapshot.epoch ||
-                expected.revision > snapshot.revision)
+              (expected && expected.epoch !== snapshot.epoch) ||
+              (accepted &&
+                accepted.epoch === snapshot.epoch &&
+                snapshot.revision < accepted.revision) ||
+              (requiredRevision !== null &&
+                snapshot.revision < requiredRevision) ||
+              (acceptedQueue &&
+                acceptedQueue.epoch === snapshot.epoch &&
+                snapshot.revision < acceptedQueue.revision) ||
+              (queueFence &&
+                queueFence.epoch === snapshot.epoch &&
+                snapshot.revision < queueFence.revision &&
+                snapshot.live?.queueDigest !== queueFence.digest)
             ) {
-              dirty = true;
+              // A streaming revision can advance while this request is in
+              // flight. Retry on the same bounded cadence, not a tight loop.
+              dirty = false;
+              scheduleReconcile();
               continue;
             }
-            if (alive && useAuthStore.getState().user?.id === owner)
+            if (alive && useAuthStore.getState().user?.id === owner) {
+              if (expected && snapshot.revision < expected.revision) {
+                // A matching queue digest proves only queue content. Never
+                // replace newer busy, approval, task or failure state with an
+                // older snapshot while progress is still advancing.
+                if (
+                  queueFence &&
+                  snapshot.live?.queueDigest === queueFence.digest
+                ) {
+                  acceptedQueue = {
+                    epoch: snapshot.epoch,
+                    revision: snapshot.revision,
+                  };
+                  setState((current) => {
+                    if (
+                      current.key !== key ||
+                      current.snapshot?.epoch !== snapshot.epoch ||
+                      !current.snapshot.live ||
+                      !snapshot.live
+                    )
+                      return current;
+                    return {
+                      ...current,
+                      snapshot: {
+                        ...current.snapshot,
+                        live: {
+                          ...current.snapshot.live,
+                          queue: snapshot.live.queue,
+                          queueDigest: snapshot.live.queueDigest,
+                        },
+                      },
+                    };
+                  });
+                }
+                scheduleReconcile();
+                continue;
+              }
+              if (
+                !readiness.update(
+                  snapshot.runtime?.session_id === sessionId &&
+                    snapshot.runtime?.state === 'ready' &&
+                    !snapshot.goal,
+                  readinessTicket,
+                )
+              )
+                scheduleReconcile();
+              accepted = { epoch: snapshot.epoch, revision: snapshot.revision };
+              acceptedQueue = accepted;
               setState((current) => ({
                 key,
                 snapshot,
@@ -190,8 +283,10 @@ export function useDurableControl(
                 error: '',
                 reconnecting: false,
               }));
+            }
           } catch {
-            if (alive && ticket === connectionGeneration)
+            if (alive && ticket === connectionGeneration) {
+              readiness.update(false, readinessTicket);
               setState((current) => ({
                 ...current,
                 key,
@@ -199,6 +294,7 @@ export function useDurableControl(
                 error: '执行状态暂不可用；恢复连接后将重新核对。',
                 reconnecting: true,
               }));
+            }
           }
         } while (dirty && alive);
       })().finally(() => {
@@ -218,6 +314,21 @@ export function useDurableControl(
         !Number.isSafeInteger(event.revision)
       )
         return;
+      if (
+        expected &&
+        expected.epoch === event.epoch &&
+        event.revision < expected.revision
+      )
+        return;
+      if (
+        (expected && expected.epoch !== event.epoch) ||
+        (accepted && accepted.epoch !== event.epoch)
+      )
+        readiness.invalidate();
+      if (expected && expected.epoch !== event.epoch) {
+        requiredRevision = null;
+        queueFence = null;
+      }
       expected =
         expected && expected.epoch === event.epoch
           ? {
@@ -227,6 +338,17 @@ export function useDurableControl(
           : { epoch: event.epoch, revision: event.revision };
       const progress = readProgress(event);
       if (progress) {
+        if (progress.queueDigest) {
+          queueFence = {
+            epoch: event.epoch,
+            revision: event.revision,
+            digest: progress.queueDigest,
+          };
+        } else {
+          // Without queue evidence the whole revision is the safe barrier.
+          requiredRevision = event.revision;
+          queueFence = null;
+        }
         noteActivity(sessionId, progress);
         if (alive)
           setState((current) => ({
@@ -236,19 +358,25 @@ export function useDurableControl(
             progress,
             error: '',
           }));
+        scheduleReconcile();
         return;
       }
+      requiredRevision = event.revision;
       visible();
     });
     const offConnected = wsManager.on('connected', () => {
       connectionGeneration++;
       expected = null;
+      requiredRevision = null;
+      queueFence = null;
       if (alive) setState((current) => ({ ...current, reconnecting: false }));
       visible();
     });
     const offDisconnected = wsManager.on('disconnected', () => {
       connectionGeneration++;
       expected = null;
+      requiredRevision = null;
+      queueFence = null;
       if (alive)
         setState((current) => ({
           ...current,
@@ -263,17 +391,19 @@ export function useDurableControl(
     const reconnectTimer = setInterval(() => {
       if (!wsManager.isConnected()) visible();
     }, 8000);
-    const reconcileTimer = setInterval(visible, 30000);
+    const periodicReconcile = setInterval(visible, 30000);
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', visible);
     void refresh();
     return () => {
       alive = false;
+      readiness.dispose();
       offUpdate();
       offConnected();
       offDisconnected();
       clearInterval(reconnectTimer);
-      clearInterval(reconcileTimer);
+      clearInterval(periodicReconcile);
+      if (reconcileTimer) clearTimeout(reconcileTimer);
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', visible);
     };

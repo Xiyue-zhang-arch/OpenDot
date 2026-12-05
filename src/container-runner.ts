@@ -2528,7 +2528,10 @@ export async function runHostAgent(
   // Per-run policy must replace, never merge with, a parent process value.
   // Otherwise disabled/custom MCP can inherit servers from an earlier wrapper
   // environment even when this run intentionally resolves to an empty set.
-  delete hostEnv['MINICLAW_USER_MCP_SERVERS_JSON'];
+  replaceHostMcpServersEnv(
+    hostEnv,
+    resolveRuntimeMcpServers(group, input.agentProfile),
+  );
   // Provider selection is authoritative. Do not let API settings inherited
   // from the Miniclaw parent process leak into a host-mode child after the
   // user switches providers (especially third-party -> official OAuth).

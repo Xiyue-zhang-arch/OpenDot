@@ -1,0 +1,68 @@
+.message-actions-popup {
+  width: 216px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-primary);
+  box-shadow: 0 8px 28px rgb(15 23 42 / 0.14);
+  scrollbar-width: thin;
+}
+
+html .message-actions-popup :is(button, [role='menuitem']) {
+  min-height: 36px;
+  gap: 10px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  font-family: var(--font-interface);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.message-actions-popup :is(button, [role='menuitem']):hover:not(:disabled),
+.message-actions-popup :is(button, [role='menuitem']):focus-visible,
+.message-actions-popup [role='menuitem'][data-highlighted] {
+  background: var(--brand-50);
+  outline: none;
+}
+
+.message-actions-popup :is(button, [role='menuitem']):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+.message-actions-popup button:disabled {
+  cursor: not-allowed;
+}
+
+.message-actions-popup button.text-red-400 {
+  color: var(--danger);
+}
+
+.message-actions-popup button.text-red-400:hover,
+.message-actions-popup button.text-red-400:focus-visible {
+  background: var(--error-bg);
+}
+
+.message-actions-popup > .border-t {
+  margin: 5px 6px;
+  border-color: var(--border-soft);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  html .message-actions-popup :is(button, [role='menuitem']) {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-actions-popup,
+  .feishu-group-intro-chevron {
+    animation: none;
+    transition: none;
+  }
+}

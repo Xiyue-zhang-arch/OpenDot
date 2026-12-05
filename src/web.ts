@@ -1,3 +1,4 @@
+import importantNotificationRoutes from './routes/important-notifications.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
@@ -11,16 +12,15 @@ import { TerminalManager } from './terminal-manager.js';
 import { resolveFeishuCliBoundAccountId } from './feishu-cli-runtime.js';
 
 // Web context and shared utilities
+// Web context and shared utilities
 import {
   type WebDeps,
   type Variables,
-  type WsClientInfo,
   setWebDeps,
   getWebDeps,
   wsClients,
   lastActiveCache,
   LAST_ACTIVE_DEBOUNCE_MS,
-  parseCookie,
   isHostExecutionGroup,
   hasHostExecutionPermission,
   canAccessGroup,
@@ -58,6 +58,8 @@ import memoryRoutes from './routes/memory.js';
 import configRoutes, { injectConfigDeps } from './routes/config.js';
 import tasksRoutes from './routes/tasks.js';
 import goalRoutes from './routes/goals.js';
+import resultRoutes from './routes/results.js';
+import routineRoutes from './routes/routines.js';
 import teamOverviewRoutes from './routes/team-overview.js';
 import githubTriggerRoutes from './routes/github-triggers.js';
 import personalMemoryRoutes from './routes/personal-memory.js';
@@ -65,6 +67,8 @@ import mem0PrivateRoutes from './routes/mem0-private.js';
 import observabilityRoutes from './routes/observability.js';
 import localDeviceSetupRoutes from './routes/local-device-setup.js';
 import deviceNodeRoutes from './routes/device-nodes.js';
+import computerHomeRoutes from './routes/computer-homes.js';
+import computerResourceRoutes from './routes/computer-resources.js';
 import cloudRuntimeRoutes from './routes/cloud-runtime.js';
 import adminRoutes from './routes/admin.js';
 import fileRoutes from './routes/files.js';
@@ -72,6 +76,11 @@ import monitorRoutes, { injectMonitorDeps } from './routes/monitor.js';
 import skillsRoutes from './routes/skills.js';
 import browseRoutes from './routes/browse.js';
 import agentRoutes from './routes/agents.js';
+import { collaborationBridgeRoutes } from './routes/collaboration-bridges.js';
+import {
+  currentCollaborationRootEpoch,
+  getCollaborationBridgeService,
+} from './personal-agent/collaboration/bridge-runtime.js';
 import mcpServersRoutes from './routes/mcp-servers.js';
 import pluginsRoutes from './routes/plugins.js';
 import workspaceConfigRoutes from './routes/workspace-config.js';
@@ -83,6 +92,7 @@ import bugReportRoutes from './routes/bug-report.js';
 import channelAccountRoutes, {
   injectChannelAccountDeps,
 } from './routes/channel-accounts.js';
+import smartHomeRoutes from './routes/smart-home.js';
 import {
   checkBillingAccess,
   formatBillingAccessDeniedMessage,
@@ -116,7 +126,6 @@ import type {
   NewMessage,
   FollowUpMode,
   FollowUpTransition,
-  QueuedFollowUp,
   WsMessageOut,
   WsMessageIn,
   AuthUser,
@@ -291,6 +300,9 @@ app.route('/api/memory', memoryRoutes);
 app.route('/api/config', configRoutes);
 app.route('/api/tasks', tasksRoutes);
 app.route('/api/goals', goalRoutes);
+app.route('/api/results', resultRoutes);
+app.route('/api/important-notifications', importantNotificationRoutes);
+app.route('/api/routines', routineRoutes);
 app.route('/api/team-overview', teamOverviewRoutes);
 app.route('/api/github-goals', githubTriggerRoutes);
 app.route('/api/personal-memory', personalMemoryRoutes);
@@ -298,6 +310,7 @@ app.route('/api/mem0-private', mem0PrivateRoutes);
 app.route('/api/observability', observabilityRoutes);
 app.route('/api/local-device-setup', localDeviceSetupRoutes);
 app.route('/api/device-nodes', deviceNodeRoutes);
+app.route('/api/computer-homes', computerHomeRoutes);
 app.route('/api/cloud-runtime', cloudRuntimeRoutes);
 app.route('/api/skills', skillsRoutes);
 app.route('/api/admin', adminRoutes);
@@ -306,6 +319,14 @@ app.route('/api/mcp-servers', mcpServersRoutes);
 app.route('/api/plugins', pluginsRoutes);
 app.route('/api/agent-profiles', agentProfileRoutes);
 app.route('/api/workspaces', workspaceRoutes);
+app.route(
+  '/api/collaboration',
+  collaborationBridgeRoutes(
+    getCollaborationBridgeService,
+    currentCollaborationRootEpoch,
+  ),
+);
+app.route('/api/groups', computerResourceRoutes);
 app.route('/api/groups', agentRoutes); // Workspace session routes; /agents paths remain compatibility aliases
 app.route('/api/groups', workspaceConfigRoutes); // Workspace config under /api/groups/:jid/workspace-config
 app.route('/api', monitorRoutes);
@@ -313,6 +334,7 @@ app.route('/api/usage', usageRoutes);
 app.route('/api/billing', billingRoutes);
 app.route('/api/bug-report', bugReportRoutes);
 app.route('/api/channel-accounts', channelAccountRoutes);
+app.route('/api/smart-home', smartHomeRoutes);
 
 // --- POST /api/messages ---
 
@@ -3289,6 +3311,22 @@ export function broadcastAgentStatus(
     titleGenerating,
   };
   safeBroadcast(msg, isHostGroupJid(chatJid), allowedUserIds);
+}
+
+/** Owner-only collaboration invalidation, with no private content. */
+export function broadcastCollaborationUpdate(
+  chatJid: string,
+  ownerId: string,
+  rootSessionId: string,
+  revision: number,
+) {
+  const allowed = getGroupAllowedUserIds(chatJid);
+  if (!allowed?.has(ownerId)) return;
+  safeBroadcast(
+    { type: 'collaboration_update', rootSessionId, revision },
+    isHostGroupJid(chatJid),
+    new Set([ownerId]),
+  );
 }
 
 /** Invalidation plus a small live hint. Clients still refetch after reconnect. */

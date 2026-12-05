@@ -45,6 +45,12 @@ import {
   patchBotGroup,
 } from '../bot-groups/store.js';
 import { notifyBotGroupUpdate } from '../bot-groups/events.js';
+import { getGroupChannelBridgeService } from '../bot-groups/channel-bridge-service.js';
+import {
+  listGroupChannelBindings,
+  setGroupChannelBinding,
+  disableGroupChannelBinding,
+} from '../bot-groups/channel-bridge-store.js';
 
 function selectChatRuntime(
   jid: string,
@@ -162,6 +168,86 @@ routes.get('/:id', (c) => {
         : z.coerce.number().int().min(1).max(100).parse(count),
     ),
   );
+});
+routes.get('/:id/channel-bindings', (c) => {
+  const actor = c.get('user').id,
+    groupId = id(c.req.param('id'));
+  const snapshot = getBotGroupSnapshot(actor, groupId);
+  if (snapshot.membership.role !== 'owner')
+    throw new BotGroupError('BOT_GROUP_FORBIDDEN', 403);
+  return c.json({ bindings: listGroupChannelBindings(actor, groupId) });
+});
+routes.post('/:id/channel-bindings', async (c) => {
+  admit();
+  const actor = c.get('user').id,
+    groupId = id(c.req.param('id'));
+  const snapshot = getBotGroupSnapshot(actor, groupId);
+  if (snapshot.membership.role !== 'owner')
+    throw new BotGroupError('BOT_GROUP_FORBIDDEN', 403);
+  const body = z
+    .object({
+      channel_account_id: z.uuid(),
+      source_jid: z.string().min(1).max(1024),
+      profile_id: z.uuid(),
+    })
+    .strict()
+    .parse(await c.req.json());
+  return c.json({
+    binding: setGroupChannelBinding({
+      ownerId: actor,
+      accountId: body.channel_account_id,
+      sourceJid: body.source_jid,
+      groupId,
+      profileId: body.profile_id,
+    }),
+  });
+});
+routes.delete('/:id/channel-bindings/:bindingId', (c) => {
+  const actor = c.get('user').id,
+    groupId = id(c.req.param('id'));
+  const snapshot = getBotGroupSnapshot(actor, groupId);
+  if (snapshot.membership.role !== 'owner')
+    throw new BotGroupError('BOT_GROUP_FORBIDDEN', 403);
+  const binding = listGroupChannelBindings(actor, groupId).find(
+    (binding) => binding.id === c.req.param('bindingId'),
+  );
+  if (!binding) throw new BotGroupError('BOT_GROUP_NOT_FOUND', 404);
+  disableGroupChannelBinding(
+    actor,
+    binding.channel_account_id,
+    binding.source_jid,
+  );
+  return c.json({ disabled: true });
+});
+/** Owner-initiated commissioning uses a distinct Web input identity. It never
+ * pretends that a WeChat provider event was received. */
+routes.post('/:id/channel-bindings/:bindingId/tasks', async (c) => {
+  admit();
+  const actor = c.get('user').id,
+    groupId = id(c.req.param('id'));
+  const snapshot = getBotGroupSnapshot(actor, groupId);
+  if (snapshot.membership.role !== 'owner')
+    throw new BotGroupError('BOT_GROUP_FORBIDDEN', 403);
+  const binding = listGroupChannelBindings(actor, groupId).find(
+    (binding) => binding.id === c.req.param('bindingId'),
+  );
+  if (!binding?.enabled)
+    throw new BotGroupError('BOT_GROUP_CHANNEL_BINDING_UNAVAILABLE');
+  const body = z
+    .object({ content: z.string().trim().min(1).max(16000) })
+    .strict()
+    .parse(await c.req.json());
+  const bridge = getGroupChannelBridgeService();
+  if (!bridge) throw new BotGroupError('BOT_GROUP_CHANNEL_BINDING_UNAVAILABLE');
+  await bridge.handleInbound(actor, binding.channel_account_id, {
+    chatJid: binding.source_jid,
+    messageId: 'web:' + key(c.req.header('Idempotency-Key')),
+    content: body.content,
+    senderName: c.get('user').display_name || 'Owner',
+    senderImId: actor,
+    timestamp: new Date().toISOString(),
+  });
+  return c.json({ handled: true }, 202);
 });
 routes.get('/:id/messages/:messageId/feedback', (c) =>
   c.json({

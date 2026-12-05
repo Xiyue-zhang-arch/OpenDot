@@ -14,8 +14,6 @@ import {
   getUserBalance,
   adjustUserBalance,
   getMonthlyUsage,
-  incrementMonthlyUsage,
-  incrementDailyUsage,
   incrementUsageBoth,
   getDailyUsage,
   getWeeklyUsageSummary,

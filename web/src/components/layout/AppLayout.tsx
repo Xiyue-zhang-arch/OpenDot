@@ -1,3 +1,7 @@
+import { MobileInboxNavigation } from './MobileInboxNavigation';
+import { SHELL_DESKTOP_MEDIA_QUERY } from '../../features/rakazo-shell/layout';
+import { SHELL_VARIANT } from '../../features/rakazo-shell/flag';
+import '../../features/rakazo-shell/tokens.css';
 import {
   QuickBotProvider,
   ConversationNavigationTrigger,
@@ -8,6 +12,8 @@ import { KeyboardViewportObserver } from '../../hooks/useKeyboardHeight';
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { UnifiedSidebar } from './UnifiedSidebar';
+import { FeishuAppNavigation } from './FeishuAppNavigation';
+import { WorkspaceStatusBar } from './WorkspaceStatusBar';
 import { BottomTabBar } from './BottomTabBar';
 import { ConnectionBanner } from '../common/ConnectionBanner';
 import { wsManager } from '../../api/ws';
@@ -30,11 +36,17 @@ import {
 
 export function AppLayout() {
   const location = useLocation();
-  const hasSidebar = useMediaQuery('(min-width: 768px)');
+  const hasSidebar = useMediaQuery(SHELL_DESKTOP_MEDIA_QUERY);
   const isDesktop = hasSidebar;
   const owner = useAuthStore((state) => state.user?.id);
+  const inboxEnabled = SHELL_VARIANT === 'rakazo';
+  const isInbox = inboxEnabled && location.pathname === '/inbox';
   const isGroupThread = /^\/bot-groups\/.+/.test(location.pathname);
   const isChatRoute = location.pathname.startsWith('/chat');
+  const hasConversationList =
+    isChatRoute ||
+    isInbox ||
+    /^\/(bots|bot-groups)(\/|$)/.test(location.pathname);
   const hideMobileTabBar =
     /^\/chat\/.+/.test(location.pathname) || isGroupThread;
   useTheme(); // 应用并同步持久化的主题偏好
@@ -58,7 +70,12 @@ export function AppLayout() {
   // Keyboard shortcut: Cmd+B (Mac) / Ctrl+B (Windows) to toggle sidebar
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'b') {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'b'
+      ) {
         e.preventDefault();
         if (isDesktop) setUserCollapsed((prev) => !prev);
       }
@@ -194,7 +211,10 @@ export function AppLayout() {
     >
       <QuickBotProvider>
         <SettingsDrawerProvider>
-          <div className="product-shell safe-area-top">
+          <div
+            className={`product-shell feishu-workbench safe-area-top ${SHELL_VARIANT === 'rakazo' ? 'rakazo-shell' : ''}`}
+            data-shell-variant={SHELL_VARIANT}
+          >
             <KeyboardViewportObserver />
             <a
               href="#main-content"
@@ -210,16 +230,27 @@ export function AppLayout() {
           （含每个工作区一个 DropdownMenu/Tooltip）并触发数据加载；
           条件挂载让手机只渲染真正可见的那份列表。 */}
             {hasSidebar && (
-              <div className="h-full flex-shrink-0">
-                <UnifiedSidebar
-                  collapsed={sidebarCollapsed}
-                  onToggleCollapse={() => setUserCollapsed((prev) => !prev)}
+              <>
+                <FeishuAppNavigation
+                  conversationCollapsed={sidebarCollapsed}
+                  onToggleConversation={() => setUserCollapsed((prev) => !prev)}
                 />
-              </div>
+                {hasConversationList && !sidebarCollapsed && (
+                  <div className="feishu-conversation-column h-full flex-shrink-0">
+                    <UnifiedSidebar
+                      collapsed={false}
+                      mode="conversations"
+                      onToggleCollapse={() => setUserCollapsed((prev) => !prev)}
+                    />
+                  </div>
+                )}
+              </>
             )}
 
             <div className="product-shell-body">
-              {!isChatRoute &&
+              {hasSidebar && <WorkspaceStatusBar />}
+              {!isInbox &&
+                !isChatRoute &&
                 !isGroupThread &&
                 !location.pathname.startsWith('/settings') && (
                   <header className="product-mobile-header">
@@ -236,11 +267,16 @@ export function AppLayout() {
                 id="main-content"
                 tabIndex={-1}
                 data-app-scroll-root="true"
-                className={`product-app-main ${isChatRoute || isGroupThread ? 'conversation-main overflow-hidden' : 'overflow-y-auto overflow-x-hidden overscroll-y-none'}`}
+                className={`product-app-main ${isInbox || isChatRoute || isGroupThread ? 'conversation-main overflow-hidden' : 'overflow-y-auto overflow-x-hidden overscroll-y-none'}`}
               >
-                <ErrorBoundary resetKeys={[location.pathname]}>
-                  <Outlet />
-                </ErrorBoundary>
+                {inboxEnabled && (
+                  <MobileInboxNavigation key={owner} hidden={!isInbox} />
+                )}
+                {!isInbox && (
+                  <ErrorBoundary resetKeys={[location.pathname]}>
+                    <Outlet />
+                  </ErrorBoundary>
+                )}
               </main>
               {!hideMobileTabBar && <BottomTabBar />}
             </div>

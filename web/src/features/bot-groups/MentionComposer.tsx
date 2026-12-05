@@ -37,7 +37,7 @@ export function MentionComposer({
     if (input.current) {
       input.current.style.height = 'auto';
       input.current.style.height =
-        Math.min(144, Math.max(52, input.current.scrollHeight)) + 'px';
+        Math.min(140, Math.max(44, input.current.scrollHeight)) + 'px';
     }
   }, [value]);
   const query = mentionQuery(value, caret),
@@ -94,7 +94,7 @@ export function MentionComposer({
       <textarea
         id={listId + '-input'}
         ref={input}
-        className="group-message-input"
+        className="group-message-input chat-composer-textarea"
         placeholder="输入消息，使用 @ 选择 Dot…"
         maxLength={16000}
         value={value}
@@ -187,7 +187,10 @@ export function MentionComposer({
         </div>
       )}
       {!!mentions.length && (
-        <div className="flex flex-wrap gap-2" aria-label="已选择 Dot">
+        <div
+          className="chat-composer-mentions flex flex-wrap gap-2"
+          aria-label="已选择 Dot"
+        >
           {mentions.map((id) => {
             const bot = bots.find((item) => item.id === id);
             return bot ? (
@@ -207,10 +210,10 @@ export function MentionComposer({
           })}
         </div>
       )}
-      <div className="group-composer-toolbar">
+      <div className="group-composer-toolbar chat-composer-toolbar">
         <button
           type="button"
-          className="product-icon-action"
+          className="product-icon-action chat-composer-mention-action"
           aria-label="提及 Dot"
           disabled={disabled || mentions.length >= 2}
           onClick={() => {
@@ -231,7 +234,8 @@ export function MentionComposer({
             });
           }}
         >
-          @
+          <span aria-hidden="true">@</span>
+          <span>选择 Dot</span>
         </button>
         <span className="text-xs text-muted-foreground">最多提及两个 Dot</span>
       </div>

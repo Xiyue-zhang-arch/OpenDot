@@ -37,8 +37,11 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { GithubRoutines } from '@/components/goals/GithubRoutines';
+import { RoutineComposer } from '@/components/goals/RoutineComposer';
 import { DeviceNodes } from '@/components/goals/DeviceNodes';
 import { PersonalMemory } from '@/components/goals/PersonalMemory';
+import { StructuredResult } from '@/components/goals/StructuredResult';
+import { ImportantNotifications } from '@/components/goals/ImportantNotifications';
 
 type Detail = {
   goal: PersonalGoal;
@@ -336,6 +339,7 @@ export function GoalsPage() {
   return (
     <main className="min-h-full p-4 sm:p-6">
       <div className="mx-auto max-w-6xl space-y-5">
+        {userId && <ImportantNotifications key={userId} />}
         <PageHeader
           title="我的工作"
           subtitle="持续推进的目标、需要你处理的事项与成果"
@@ -715,20 +719,12 @@ export function GoalsPage() {
                       {!!artifacts.length && (
                         <section aria-label="成果回执" className="space-y-2">
                           <h3 className="font-medium">成果</h3>
-                          <p className="text-sm text-muted-foreground">
-                            已保存 {artifacts.length}{' '}
-                            份成果回执，可在对应工作详情中查看。
-                          </p>
-                          <details className="text-xs text-muted-foreground">
-                            <summary className="min-h-11 cursor-pointer py-3">
-                              查看成果标识
-                            </summary>
-                            <ul className="break-all">
-                              {artifacts.map((id) => (
-                                <li key={id}>{id}</li>
-                              ))}
-                            </ul>
-                          </details>
+                          {artifacts.map((id) => (
+                            <StructuredResult
+                              key={`${userId}:${id}`}
+                              artifactId={id}
+                            />
+                          ))}
                         </section>
                       )}
                       {goal.team ? (
@@ -950,6 +946,26 @@ export function GoalsPage() {
             </div>
             <details className="work-connections">
               <summary>资料、设备与例行任务</summary>
+              {userId && (
+                <RoutineComposer
+                  key={userId}
+                  ownerId={userId}
+                  workspaces={Object.entries(groups)
+                    .filter(
+                      ([jid, group]) =>
+                        jid.startsWith('web:') &&
+                        group.execution_mode === 'host' &&
+                        !!group.agent_profile_id,
+                    )
+                    .map(([jid, group]) => ({
+                      jid,
+                      name: group.name,
+                      profileId: group.agent_profile_id!,
+                      profileName: group.agent_profile_name ?? group.name,
+                    }))}
+                  onCreated={() => void reload()}
+                />
+              )}
               <GithubRoutines
                 key={userId}
                 workspaces={Object.entries(groups)

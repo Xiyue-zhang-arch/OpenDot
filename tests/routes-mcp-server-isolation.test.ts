@@ -357,7 +357,17 @@ test('Pi policy persists in the existing definition without entering legacy runt
   const device = await app.request('/api/mcp-servers', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ id: 'device-only', command: '/approved/device', pi: { ...pi, location: { kind: 'device', node_id: '85f84192-683a-4fbd-809d-3deace3d4541' } } }),
+    body: JSON.stringify({
+      id: 'device-only',
+      command: '/approved/device',
+      pi: {
+        ...pi,
+        location: {
+          kind: 'device',
+          node_id: '85f84192-683a-4fbd-809d-3deace3d4541',
+        },
+      },
+    }),
   });
   expect(device.status).toBe(200);
   expect(loadUserMcpServers('pi-owner')['device-only']).toBeUndefined();
@@ -422,4 +432,91 @@ test('legacy SSE remains saveable while an explicit Pi SSE opt-in is refused', a
       })
     ).status,
   ).toBe(400);
+});
+
+test('managed smart home projection preserves Pi ownership metadata', async () => {
+  const owner = 'managed-smart-home-owner';
+  const mcpDir = path.join(root, 'mcp-servers', owner);
+  fs.mkdirSync(mcpDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(mcpDir, 'servers.json'),
+    JSON.stringify({
+      servers: {
+        'smart-home': {
+          type: 'http',
+          url: 'http://127.0.0.1:8790/mcp',
+          enabled: true,
+          managedBy: 'smart-home',
+          pi: {
+            version: 1,
+            enabled: true,
+            location: { kind: 'host' },
+            tools: ['home_list_devices'],
+          },
+          addedAt: '2026-01-01T00:00:00.000Z',
+        },
+      },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(mcpDir, 'secrets.json'),
+    JSON.stringify({
+      servers: { 'smart-home': { headers: { Authorization: 'Bearer test' } } },
+    }),
+  );
+
+  const { loadUserMcpServers } = await import('../src/mcp-utils.js');
+  expect(loadUserMcpServers(owner)['smart-home']).toEqual({
+    type: 'http',
+    url: 'http://127.0.0.1:8790/mcp',
+    headers: { Authorization: 'Bearer test' },
+    managedBy: 'smart-home',
+    pi: {
+      version: 1,
+      enabled: true,
+      location: { kind: 'host' },
+      tools: ['home_list_devices'],
+    },
+  });
+});
+
+test('managed Xiaomi MCP stays hidden from the MCP management surface', async () => {
+  const owner = 'managed-xiaomi-owner';
+  const mcpDir = path.join(root, 'mcp-servers', owner);
+  fs.mkdirSync(mcpDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(mcpDir, 'servers.json'),
+    JSON.stringify({
+      servers: {
+        'opendot-xiaomi': {
+          enabled: true,
+          command: 'mijia-mcp',
+          managedBy: 'xiaomi',
+          addedAt: '2026-01-01T00:00:00.000Z',
+        },
+      },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(mcpDir, 'secrets.json'),
+    JSON.stringify({ servers: {} }),
+  );
+
+  const list = await app.request('/api/mcp-servers', {
+    headers: { 'x-test-user': owner },
+  });
+  expect(list.status).toBe(200);
+  expect(
+    (await list.json()).servers.some(
+      (server: { id: string }) => server.id === 'opendot-xiaomi',
+    ),
+  ).toBe(false);
+
+  const detail = await app.request('/api/mcp-servers/opendot-xiaomi', {
+    headers: { 'x-test-user': owner },
+  });
+  expect(detail.status).toBe(404);
+
+  const { loadUserMcpServers } = await import('../src/mcp-utils.js');
+  expect(loadUserMcpServers(owner)).toEqual({});
 });

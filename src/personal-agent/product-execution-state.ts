@@ -51,3 +51,15 @@ export function resolveSnapshotExecutionState(
   if (!input.activeInput && !input.busy) return 'idle';
   return 'active';
 }
+
+/** Cancelled queued inputs did not execute and must not hide the last actual run. */
+export function latestExecutionInput<T>(
+  inputs: readonly T[],
+  isCancelled: (input: T) => boolean,
+): T | undefined {
+  for (let index = inputs.length - 1; index >= 0; index--) {
+    const input = inputs[index];
+    if (!isCancelled(input)) return input;
+  }
+  return undefined;
+}

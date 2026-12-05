@@ -643,6 +643,57 @@ export function createMcpTools(ctx: McpContext): McpToolDefinition<any>[] {
   const feishuResult = (result: Record<string, unknown>) => ({
     content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
   });
+  const callSmartHome = async (
+    operation: string,
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    const auth = ctx.workspaceMemoryMutationAuth;
+    if (!auth || !ctx.currentInputTurnId)
+      throw new Error('Smart home requires an active signed conversation turn');
+    const requestId = newRequestId();
+    const request: Record<string, unknown> & { requestId: string } = {
+      type: 'smart_home',
+      operation,
+      ...payload,
+      requestId,
+      inputTurnId: ctx.currentInputTurnId,
+      sessionId: ctx.currentSessionId || undefined,
+      runnerInstanceId: auth.runnerInstanceId,
+      timestamp: new Date().toISOString(),
+    };
+    request.mutationSignature = signWorkspaceMemoryMutation(
+      auth.secret,
+      {
+        groupFolder: ctx.groupFolder,
+        agentId: auth.agentId ?? null,
+        taskRunId: auth.taskRunId ?? null,
+      },
+      request,
+    );
+    const result = await pollIpcResult(
+      TASKS_DIR,
+      request,
+      'smart_home_result',
+      60_000,
+    );
+    if (result.success !== true)
+      throw new Error(
+        typeof result.error === 'string'
+          ? result.error
+          : 'Smart home request failed',
+      );
+    return result;
+  };
+
+  const smartHomeResult = (result: Record<string, unknown>) => ({
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(result, null, 2),
+      },
+    ],
+    structuredContent: result,
+  });
 
   const callAgentBuilder = async (
     type: string,
@@ -2912,5 +2963,128 @@ Use the skills panel in the UI to find the skill ID (directory name, e.g. "memor
     );
   }
 
+  if (process.env.MINICLAW_SMART_HOME_LEGACY_BUILTIN === 'true') {
+    tools.push(
+      tool(
+        'smart_home_list_devices',
+        'List the current user’s authorized smart-home devices across all connected brands. Use this before controlling a device when the exact internal device ID is unknown.',
+        {
+          room: z.string().min(1).max(120).optional(),
+          type: z
+            .enum([
+              'light',
+              'switch',
+              'climate',
+              'fan',
+              'cover',
+              'camera',
+              'sensor',
+              'scene',
+              'other',
+            ])
+            .optional(),
+          query: z.string().min(1).max(200).optional(),
+        },
+        async (args) =>
+          smartHomeResult(
+            await callSmartHome('list_devices', {
+              room: args.room,
+              type: args.type,
+              query: args.query,
+            }),
+          ),
+      ),
+
+      tool(
+        'smart_home_resolve_device',
+        'Resolve a natural-language device reference such as “living room air conditioner” to one or more authorized smart-home devices. Ask the user when multiple devices remain ambiguous.',
+        {
+          query: z.string().trim().min(1).max(200),
+          room: z.string().min(1).max(120).optional(),
+          type: z
+            .enum([
+              'light',
+              'switch',
+              'climate',
+              'fan',
+              'cover',
+              'camera',
+              'sensor',
+              'scene',
+              'other',
+            ])
+            .optional(),
+        },
+        async (args) =>
+          smartHomeResult(
+            await callSmartHome('resolve_device', {
+              query: args.query,
+              room: args.room,
+              type: args.type,
+            }),
+          ),
+      ),
+
+      tool(
+        'smart_home_get_state',
+        'Read the live state of one authorized smart-home device using its internal device_id.',
+        {
+          device_id: z.string().uuid(),
+        },
+        async (args) =>
+          smartHomeResult(
+            await callSmartHome('get_state', { deviceId: args.device_id }),
+          ),
+      ),
+
+      tool(
+        'smart_home_set_state',
+        'Set one capability on an authorized smart-home device. Use the internal device_id from smart_home_list_devices or smart_home_resolve_device. High-risk devices may return pending_approval; tell the user to approve it instead of retrying.',
+        {
+          device_id: z.string().uuid(),
+          capability: z.string().trim().min(1).max(120),
+          value: z.unknown(),
+          request_id: z.string().trim().min(1).max(256).optional(),
+        },
+        async (args) =>
+          smartHomeResult(
+            await callSmartHome('set_state', {
+              deviceId: args.device_id,
+              capability: args.capability,
+              value: args.value,
+              commandRequestId: args.request_id,
+            }),
+          ),
+      ),
+
+      tool(
+        'smart_home_run_scene',
+        'Run an authorized smart-home scene using its internal scene device_id.',
+        {
+          scene_id: z.string().uuid(),
+          request_id: z.string().trim().min(1).max(256).optional(),
+        },
+        async (args) =>
+          smartHomeResult(
+            await callSmartHome('run_scene', {
+              sceneId: args.scene_id,
+              commandRequestId: args.request_id,
+            }),
+          ),
+      ),
+
+      tool(
+        'smart_home_get_events',
+        'Read recent smart-home events such as motion, person detection, device offline or state changes.',
+        {
+          limit: z.number().int().min(1).max(100).default(20),
+        },
+        async (args) =>
+          smartHomeResult(
+            await callSmartHome('get_events', { limit: args.limit }),
+          ),
+      ),
+    );
+  }
   return tools;
 }

@@ -78,10 +78,13 @@ test('advanced pages keep real API guards, theme geometry and touch settings foc
             if (label === 'about')
               await expect(
                 page.getByRole('link', {
-                  name: 'helsome/OpenDot',
+                  name: 'Xiyue-zhang-arch/OpenDot',
                   exact: true,
                 }),
-              ).toHaveAttribute('href', 'https://github.com/helsome/OpenDot');
+              ).toHaveAttribute(
+                'href',
+                'https://github.com/Xiyue-zhang-arch/OpenDot',
+              );
             const bounds = await page
               .getByRole('heading', {
                 name: title,

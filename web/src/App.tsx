@@ -1,6 +1,7 @@
 import {
   Route,
   Navigate,
+  Link,
   RouterProvider,
   createBrowserRouter,
   createHashRouter,
@@ -16,6 +17,9 @@ import { AuthGuard } from './components/auth/AuthGuard';
 import { AppLayout } from './components/layout/AppLayout';
 import { APP_BASE, shouldUseHashRouter } from './utils/url';
 import { BOT_FIRST_HOME_ENABLED } from './utils/bot-first';
+import { SHELL_VARIANT } from './features/rakazo-shell/flag';
+import { SHELL_DESKTOP_MEDIA_QUERY } from './features/rakazo-shell/layout';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { shouldPreloadChatRoute } from './utils/chat-route-preload';
 import { Toaster } from '@/components/ui/sonner';
 
@@ -83,6 +87,11 @@ const CapabilitiesPage = lazy(() =>
     default: m.CapabilitiesPage,
   })),
 );
+const SmartHomeHelpPage = lazy(() =>
+  import('./pages/SmartHomeHelpPage').then((m) => ({
+    default: m.SmartHomeHelpPage,
+  })),
+);
 
 function UsageRouteFallback() {
   return (
@@ -110,6 +119,18 @@ function AgentProfilesRouteFallback() {
       </div>
     </div>
   );
+}
+
+/** Only the root entry chooses a responsive destination; deep links keep their route. */
+function DefaultEntry() {
+  const desktop = useMediaQuery(SHELL_DESKTOP_MEDIA_QUERY);
+  const target =
+    SHELL_VARIANT === 'rakazo' && !desktop
+      ? '/inbox'
+      : BOT_FIRST_HOME_ENABLED
+        ? '/bots'
+        : '/chat';
+  return <Navigate to={target} replace />;
 }
 
 const appRoutes = createRoutesFromElements(
@@ -162,6 +183,15 @@ const appRoutes = createRoutesFromElements(
         }
       />
       <Route path="/groups" element={<Navigate to="/chat" replace />} />
+      <Route
+        path="/inbox"
+        element={
+          <div className="p-4">
+            <p>会话列表在当前界面中不可用。</p>
+            <Link to="/bots?view=team">浏览我的 Dot</Link>
+          </div>
+        }
+      />
       <Route
         path="/bots"
         element={
@@ -245,6 +275,14 @@ const appRoutes = createRoutesFromElements(
         }
       />
       <Route
+        path="/capabilities/smart-home/help"
+        element={
+          <Suspense fallback={null}>
+            <SmartHomeHelpPage />
+          </Suspense>
+        }
+      />
+      <Route
         path="/skills"
         element={<Navigate to="/capabilities/skills" replace />}
       />
@@ -283,12 +321,7 @@ const appRoutes = createRoutesFromElements(
     </Route>
 
     {/* Default redirect — go through AuthGuard to detect setup state */}
-    <Route
-      path="/"
-      element={
-        <Navigate to={BOT_FIRST_HOME_ENABLED ? '/bots' : '/chat'} replace />
-      }
-    />
+    <Route path="/" element={<DefaultEntry />} />
     <Route path="*" element={<Navigate to="/chat" replace />} />
   </>,
 );

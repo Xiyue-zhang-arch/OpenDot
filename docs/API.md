@@ -14,39 +14,48 @@
 
 ## 路由模块
 
-| 前缀                               | 实现                               | 用途                          |
-| ---------------------------------- | ---------------------------------- | ----------------------------- |
-| `/api/auth`                        | `src/routes/auth.ts`               | 初始化、登录、账户、设备      |
-| `/api/groups`                      | `src/routes/groups.ts`             | 工作区兼容模型、消息和环境    |
-| `/api/groups`                      | `src/routes/files.ts`              | 工作区文件                    |
-| `/api/groups`                      | `src/routes/agents.ts`             | Runtime Session 与渠道绑定    |
-| `/api/groups`                      | `src/routes/workspace-config.ts`   | 项目 Skills/MCP               |
-| `/api/workspaces`                  | `src/routes/workspaces.ts`         | Agent-first 工作区投影        |
-| `/api/bot-groups`                  | `src/routes/bot-groups.ts`         | 群成员、时间线与回执          |
-| `/api/agent-profiles`              | `src/routes/agent-profiles.ts`     | 产品级 Agent                  |
-| `/api/channel-accounts`            | `src/routes/channel-accounts.ts`   | 多渠道账号                    |
-| `/api/config`                      | `src/routes/config.ts`             | Provider、系统与兼容渠道配置  |
-| `/api/tasks`                       | `src/routes/tasks.ts`              | 定时任务和运行                |
-| `/api/goals`                       | `src/routes/goals.ts`              | Personal Goal 与关联任务控制  |
-| `/api/team-overview`               | `src/routes/team-overview.ts`      | 本人的团队、目标与待处理快照  |
-| `/api/github-goals`                | `src/routes/github-triggers.ts`    | 签名 GitHub 事件与例行任务    |
-| `/api/cloud-runtime`               | `src/routes/cloud-runtime.ts`      | 私有云端权限与模型代理回调    |
-| `/api/device-nodes`                | `src/routes/device-nodes.ts`       | 配对、有限文件授权与节点传输  |
-| `/api/local-device-setup`          | `src/routes/local-device-setup.ts` | 本机设备安装与就绪检查        |
-| `/api/observability`               | `src/routes/observability.ts`      | 管理员可观测性配置            |
-| `/api/personal-memory`             | `src/routes/personal-memory.ts`    | 显式授权的个人记忆与修订范围  |
-| `/api/mem0-private`                | `src/routes/mem0-private.ts`       | 私聊 Mem0 配置                |
-| `/api/memory`                      | `src/routes/memory.ts`             | Workspace Memory v2           |
-| `/api/skills`                      | `src/routes/skills.ts`             | 用户 Skills                   |
-| `/api/mcp-servers`                 | `src/routes/mcp-servers.ts`        | 用户/系统 MCP                 |
-| `/api/plugins`                     | `src/routes/plugins.ts`            | Plugin Catalog 与用户启用状态 |
-| `/api/usage`                       | `src/routes/usage.ts`              | Token 用量                    |
-| `/api/billing`                     | `src/routes/billing.ts`            | 订阅、余额和计费管理          |
-| `/api/admin`                       | `src/routes/admin.ts`              | 用户、邀请和审计              |
-| `/api/bug-report`                  | `src/routes/bug-report.ts`         | 脱敏问题报告                  |
-| `/api/browse`                      | `src/routes/browse.ts`             | Host 目录选择                 |
-| `/api`                             | `src/routes/monitor.ts`            | 健康、状态和 Docker 构建      |
-| `/api/messages`、`/api/follow-ups` | `src/web.ts`                       | 消息发送和 Follow-up          |
+| 前缀                               | 实现                                    | 用途                             |
+| ---------------------------------- | --------------------------------------- | -------------------------------- |
+| `/api/auth`                        | `src/routes/auth.ts`                    | 初始化、登录、账户、设备         |
+| `/api/groups`                      | `src/routes/groups.ts`                  | 工作区兼容模型、消息和环境       |
+| `/api/groups`                      | `src/routes/files.ts`                   | 工作区文件                       |
+| `/api/groups`                      | `src/routes/agents.ts`                  | Runtime Session 与渠道绑定       |
+| `/api/groups`                      | `src/routes/agents-collaboration.ts`    | 私聊协作投影与控制               |
+| `/api/groups`                      | `src/routes/computer-tasks.ts`          | 待处理 Computer 请求与意图停止   |
+| `/api/groups`                      | `src/routes/computer-resources.ts`      | Session 私有 Computer 投影与授权 |
+| `/api/computer-homes`              | `src/routes/computer-homes.ts`          | 受权 Computer Home 管理          |
+| `/api/collaboration`               | `src/routes/collaboration-bridges.ts`   | 授权子对话映射与原生回执读取     |
+| `/api/groups`                      | `src/routes/workspace-config.ts`        | 项目 Skills/MCP                  |
+| `/api/workspaces`                  | `src/routes/workspaces.ts`              | Agent-first 工作区投影           |
+| `/api/bot-groups`                  | `src/routes/bot-groups.ts`              | 群成员、时间线与回执             |
+| `/api/agent-profiles`              | `src/routes/agent-profiles.ts`          | 产品级 Agent                     |
+| `/api/channel-accounts`            | `src/routes/channel-accounts.ts`        | 多渠道账号                       |
+| `/api/config`                      | `src/routes/config.ts`                  | Provider、系统与兼容渠道配置     |
+| `/api/tasks`                       | `src/routes/tasks.ts`                   | 定时任务和运行                   |
+| `/api/goals`                       | `src/routes/goals.ts`                   | Personal Goal 与关联任务控制     |
+| `/api/routines`                    | `src/routes/routines.ts`                | 例行任务解析、预览和确认         |
+| `/api/results`                     | `src/routes/results.ts`                 | 私有结构化成果与受控附件         |
+| `/api/important-notifications`     | `src/routes/important-notifications.ts` | 重要事件通知与按任务/Dot 静音    |
+| `/api/team-overview`               | `src/routes/team-overview.ts`           | 本人的团队、目标与待处理快照     |
+| `/api/github-goals`                | `src/routes/github-triggers.ts`         | 签名 GitHub 事件与例行任务       |
+| `/api/cloud-runtime`               | `src/routes/cloud-runtime.ts`           | 私有云端权限与模型代理回调       |
+| `/api/device-nodes`                | `src/routes/device-nodes.ts`            | 配对、有限文件授权与节点传输     |
+| `/api/local-device-setup`          | `src/routes/local-device-setup.ts`      | 本机设备安装与就绪检查           |
+| `/api/observability`               | `src/routes/observability.ts`           | 管理员可观测性配置               |
+| `/api/personal-memory`             | `src/routes/personal-memory.ts`         | 显式授权的个人记忆与修订范围     |
+| `/api/mem0-private`                | `src/routes/mem0-private.ts`            | 私聊 Mem0 配置                   |
+| `/api/memory`                      | `src/routes/memory.ts`                  | Workspace Memory v2              |
+| `/api/skills`                      | `src/routes/skills.ts`                  | 用户 Skills                      |
+| `/api/mcp-servers`                 | `src/routes/mcp-servers.ts`             | 用户/系统 MCP                    |
+| `/api/plugins`                     | `src/routes/plugins.ts`                 | Plugin Catalog 与用户启用状态    |
+| `/api/smart-home`                  | `src/routes/smart-home.ts`              | Smart home providers and devices |
+| `/api/usage`                       | `src/routes/usage.ts`                   | Token 用量                       |
+| `/api/billing`                     | `src/routes/billing.ts`                 | 订阅、余额和计费管理             |
+| `/api/admin`                       | `src/routes/admin.ts`                   | 用户、邀请和审计                 |
+| `/api/bug-report`                  | `src/routes/bug-report.ts`              | 脱敏问题报告                     |
+| `/api/browse`                      | `src/routes/browse.ts`                  | Host 目录选择                    |
+| `/api`                             | `src/routes/monitor.ts`                 | 健康、状态和 Docker 构建         |
+| `/api/messages`、`/api/follow-ups` | `src/web.ts`                            | 消息发送和 Follow-up             |
 
 ## 认证
 
@@ -857,3 +866,136 @@ has a committed native answer; a distinct answer must prove the complete
 original question was present in its frozen public input. The returned mail
 retains the original `in_reply_to` and deadline while citing the actual corrected
 input/Submission/Task/answer entry. No old input or answer receipt is rewritten.
+
+### WeChat entry to native Bot Group tasks
+
+Only the Group Owner may manage these routes. They also require an authorized,
+paired WeChat account owned by the same user. The paired Dot and Workspace must
+match an active Group member participating in the enabled discussion.
+
+| Method | Path                                                    | Behavior                                                                                                                                                                                                                                                |
+| ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/bot-groups/:id/channel-bindings`                  | List this Owner's entry bindings.                                                                                                                                                                                                                       |
+| POST   | `/api/bot-groups/:id/channel-bindings`                  | Bind `{channel_account_id,source_jid,profile_id}`. Identical configuration is idempotent.                                                                                                                                                               |
+| DELETE | `/api/bot-groups/:id/channel-bindings/:bindingId`       | Disable future admission and delivery through this binding.                                                                                                                                                                                             |
+| POST   | `/api/bot-groups/:id/channel-bindings/:bindingId/tasks` | Owner-initiated commissioning with `{content}` and `Idempotency-Key`. Returns `{handled:true}` when processed; this is not a native execution completion receipt. Its input identity is explicitly prefixed `web:` rather than claiming a WeChat event. |
+
+Authorized WeChat messages are intercepted before the private Runner. The
+original provider message identity and content digest deduplicate admission.
+The bridge associates the exact canonical root message, native Run and delivery
+Turn in the same transaction. It does not create another model execution engine.
+Ordinary unbound WeChat chats retain their existing behavior.
+
+`/team`, `/team <Group name or id>`, `/team status`, `/team stop`, `/team off`,
+and explicit `/approve <approval id> <12-character parameters digest>` or `/deny`
+commands are supported. Approval is checked against the current paired Owner,
+binding revision, exact native Turn, live tool authority and persisted parameters.
+An approval notice must have an acknowledged transport receipt before a WeChat
+approval is accepted. This receipt means API acceptance, not that the person read
+the message. Unknown natural-language consent is not an approval.
+
+Each acknowledgement, approval notice and final result uses a stable Outbox
+identity. A send with a lost receipt stays `uncertain` and is not automatically
+replayed. Reconnect restores only the authorized account's encrypted reply
+credentials. Pairing, account ownership, Group membership, Dot scope and binding
+revision are rechecked before both admission and outgoing delivery. Public
+results are selected by the frozen `run_id`, not from the newest chat page.
+
+For a terminal task awaiting delivery, `/team status` shares the original final
+Outbox and the same in-flight projection as automatic notification. The command
+Turn persists its native-request association before delivery and records the
+shared receipt after acceptance, so replay across restart does not create a
+second response. A new command after notification remains an explicit result
+query. Terminal recovery does not create a late acknowledgement. Final text
+prefers the latest coordinator conclusion and includes verified artifact paths,
+rather than concatenating intermediate approval progress and every public reply.
+### Private collaboration projection
+
+`GET /api/groups/:jid/sessions/:sessionId/collaboration` returns the capability
+matrix and an owner-authorized tree, or `tree: null` when disabled or when the
+root has not spawned a thread. A child has `thread_id`, `parent_session_id`,
+`workspace_jid`, `status`, `revision`, `read_revision`, `unread_count`,
+`last_safe_summary`, `helper` retention metadata, `policy` (`{ version: 1, purpose, retention_policy }`), and a display name. Notices contain stable `message_id`,
+child ID, kind, content, timestamp, and mailbox-sequence revision. The response
+is private and no-store. Read-only access rechecks the root and each child; a
+revoked child is omitted. Read calls do not create a tree or run a model.
+`COLLABORATION_THREADS_V1=true` opts into private Node spawn, mailbox and
+wake; Cloud and Coding adapters remain unsupported.
+
+`GET /api/groups/:jid/sessions/:sessionId/collaboration/children/:childId`
+returns the authorized child's message page (`before` is an optional timestamp)
+and `toolReceipts`, a separately authorized, read-only native projection. Tool
+receipts are paged with nonnegative `toolOffset` (50 per page); unsupported
+tool names are reported as `other_tool`. Unproven native associations return
+`availability: unavailable`. No raw tool arguments, results or errors are
+returned, and nonterminal native records are reported as uncertain.
+`POST` to the same path plus `/read` accepts `{ "throughRevision": number }`
+and advances that owner's read cursor monotonically, capped at the latest
+persisted notice. Both endpoints require the root and exact child to remain
+authorized. Child workspaces are excluded from ordinary Web workspace lists and
+direct Web access; the parent-scoped projection is their UI entry point. These
+APIs do not expose raw MCP arguments or memory records. `COLLABORATION_THREADS_V1`
+is disabled by default; Cloud, Group and other adapters remain unsupported.
+
+`POST .../children/:childId/followup` requires `{requestId, userIntent:
+"followup", content}`. The returned durable receipt distinguishes `queued`,
+`submitted`, `completed`, `cancelled` and `uncertain`; a queued or submitted
+request is not a completed answer. `POST .../children/:childId/stop` requires
+`{requestId, userIntent:"stop"}` and returns its exact child scope and
+`stopped` or `uncertain` receipt. Retrying an uncertain operation must use the
+same request ID and parameters. Both actions recheck current parent and child
+authority and never target the whole tree through the child Stop endpoint.
+
+## Collaboration bridge mappings
+
+`/api/collaboration/:root/bridges` lists live-authorized mappings for the
+current owner. `POST /api/collaboration/:root/bridges/group` accepts
+`childSessionId`, `groupId`, and `profileId`; the server resolves the current
+member and grant. `POST /api/collaboration/:root/bridges/goal` accepts
+`childSessionId` and `goalId`; the server resolves the current Goal run and
+lease. `DELETE /api/collaboration/:root/bridges/:id` revokes a mapping.
+`GET /api/collaboration/:root/bridges/:id/receipts/:requestId` reads a
+verified committed child receipt for an authorized Goal mapping. Missing or
+unauthorized resources return 404; an unavailable native owner returns 503.
+These endpoints require the default-off private Node collaboration flag and
+live authorization. A mapping does not broadcast private messages, send Group
+mail, settle Goals, transfer approvals, or enable Cloud/Coding collaboration.
+Cancelling a mapped Goal atomically records cancellation and a durable tree
+stop intent, then stops the associated tree. Pending or uncertain stops return
+202 with the cancelled Goal and retryable receipts; they do not claim to reverse
+in-flight effects.
+Goal scheduler runs and child tree/model usage keep their separate existing
+budgets; binding an existing child does not charge past usage to the Goal.
+
+### Session Computer 投影与 Screen Lease（View / Control 分离）
+
+`src/routes/computer-resources.ts` 挂载以下接口（均设置 `Cache-Control: private, no-store`，仅对当前用户有权限访问且处于 `ready` 状态的私有手动对话 Session 返回，排除 Cloud、Goal、群讨论、Handoff、私有协作子对话及 IM/渠道挂载会话；无权或不符合边界时返回 `404`，且 URL 查询参数与只读投影均禁止携带或返回租约 token）：
+
+- `GET /api/groups/:jid/sessions/:sessionId/computer`：返回 `{ version: 1, computer, authorization, screenLease }` 只读快照（包含 `view` 与 `control` 可用性、当前 `fencingEpoch` 及持有摘要，不含 token/凭据）；不执行设备配置、连接或派发。
+- `POST /api/groups/:jid/sessions/:sessionId/computer/screen-lease/view`：申请短期只读 `view` 观察租约（`201`），仅允许观察，不授予控制权也不抢占 `control`。
+- `POST /api/groups/:jid/sessions/:sessionId/computer/screen-lease/view/close`：关闭本人指定的只读 `view` 租约（校验 `X-Screen-Lease-Token` 或请求体 `token`），不会停止 Agent 或撤销 `control` 租约。
+- `POST /api/groups/:jid/sessions/:sessionId/computer/screen-lease/control`：申请或显式抢占（`preempt: true`）单资源互斥 `control` 输入控制租约（`201`），单调递增 `fencingEpoch` 并立即使旧 token/epoch 失效；若已有其他持有者且未指定 `preempt: true`，返回 `409`。
+- `POST /api/groups/:jid/sessions/:sessionId/computer/screen-lease/control/revoke`：显式撤销并围栏当前 `control` 租约（递增 `fencingEpoch` 并清空 token hash），不停止 Agent。
+- `POST /api/groups/:jid/sessions/:sessionId/computer/screen-lease/control/commands`：提交受 `leaseId`、`fencingEpoch`、`X-Screen-Lease-Token` 与幂等 `requestId` 保护的输入命令（`202`）；若使用 `view` token 或撤销/无效凭据返回 `403`，若 epoch 过期/已抢占/已超时/为已派发或 `uncertain` 命令重放则拒绝并返回 `409`（绝不重放）。
+- `POST /api/groups/:jid/sessions/:sessionId/computer/screen-lease/control/commands/:commandId/ack`：确认已派发命令完成/失败，或报告 `lost_ack` 将命令与租约置为 `uncertain` 并立即递增围栏 epoch。
+
+### ComputerTask 人工接管与恢复（Pause / Takeover / Resume）
+
+`src/routes/computer-tasks.ts` 在原有 `/computer-task-requests/:requestId/*` 端点基础上提供显式人工接管与恢复控制（均设置 `Cache-Control: private, no-store`，仅限所有者私有根会话）：
+
+- `POST /api/groups/:jid/sessions/:sessionId/computer-task-requests/:requestId/takeover`：接收 `{ userIntent: "takeover", reason?, acquireControl?, ttlSeconds? }`，立即暂停当前运行中的 `ComputerTask`（置为 `awaiting_human_takeover` 并标记 `needsReobservation: true`）、取消尚未派发的 `act_on_window` 审批，并在设备在线且未禁用 `acquireControl` 时获取人类 `control` 租约与递增 `fencingEpoch`；仅申请只读 `view` 租约不会触发暂停或授予控制权。
+- `POST /api/groups/:jid/sessions/:sessionId/computer-task-requests/:requestId/resume`：接收 `{ userIntent: "resume" }`，必须由所有者显式触发（关闭视图、刷新浏览器或设备断线重连均不会自动恢复）；恢复前重新校验冻结模型（`connection_revision`、`configuration_digest`、视觉支持）、实时 `imageConsentScope` 与设备在线状态（若冻结模型已变更则置为 `needs_configuration` 并拒绝恢复，不静默切换供应商），撤销人类 `control` 租约并递增 `fencingEpoch`，随后要求模型在任何后续 `act_on_window` 之前先执行一次新的 `observe_window` 重新观察（且绝不重放接管/断线/Stop 前已派发或 `uncertain` 动作）。
+- `GET /api/groups/:jid/sessions/:sessionId/computer-task-requests/:requestId/execution`：同步返回 `takeoverEpoch`、`takeoverReason`、`needsReobservation`、`pausedAt` 与 `resumedAt` 字段。
+
+### 结构化成果与重要通知（可选）
+
+以下接口要求启用 `MINICLAW_PERSONAL_GOALS=true` 与有效登录用户（`Cache-Control: private, no-store`），未启用或跨用户/无权限访问统一返回 `404`（写入冲突返回 `409`，超限返回 `413`）：
+
+- `src/routes/results.ts`（`/api/results`，请求体上限 70,000 字节）：
+  - `GET /api/results/:artifactId?revision=...`：校验当前用户对已完成审批产物及其所属 Goal、Task、Run、Runtime 与 Workspace 的所有权，返回 `{ source: { artifactId, goalId, taskId, runId, audience: "private" }, sourceText, result }`。
+  - `PUT /api/results/:artifactId`：接收 `{ expectedRevision, requestId, document }`，以 CAS 版本和幂等键写入仅包含纯数据组件（`text`、`table`、`chart`、`reference`、`attachment`）且 `audience: "private"` 的版本化成果；拒绝额外 HTML/脚本字段或跨 Goal/Session/Workspace 引用，首次创建返回 `201`，幂等重放返回 `200`，冲突返回 `409`。
+  - `GET /api/results/:artifactId/attachments/:attachmentId?revision=...`：重新校验源成果与所引用已批准附件的当前所有权后，以 `Content-Type: text/plain; charset=utf-8`、`Content-Disposition: attachment; filename="artifact.txt"`、`X-Content-Type-Options: nosniff` 和 `Content-Security-Policy: default-src 'none'; sandbox` 返回纯文本附件。
+- `src/routes/important-notifications.ts`（`/api/important-notifications`）：
+  - `GET /api/important-notifications`：返回当前用户可见、由已提交服务端事件触发并去重的 `{ notifications, mutes }`（含 Goal 终态、非 Goal 定时任务运行终态与未过期 `pending` 审批），并过滤已按任务或 Dot 静音的条目。
+  - `POST /api/important-notifications/:id/seen`：将当前用户可见的通知标记为已读。
+  - `PUT /api/important-notifications/mutes/:kind/:id`：`:kind` 为 `task` 或 `dot`，请求体 `{ muted: boolean }`，持久保存或取消本人对应任务或 Dot 的静音状态。

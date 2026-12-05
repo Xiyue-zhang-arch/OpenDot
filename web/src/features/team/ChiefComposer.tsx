@@ -28,7 +28,7 @@ export function ChiefComposer({
     if (!textarea.current) return;
     textarea.current.style.height = 'auto';
     textarea.current.style.height =
-      Math.min(200, Math.max(100, textarea.current.scrollHeight)) + 'px';
+      Math.min(140, Math.max(44, textarea.current.scrollHeight)) + 'px';
   }, [text]);
   async function send() {
     if (
@@ -70,10 +70,11 @@ export function ChiefComposer({
           event.preventDefault();
           void send();
         }}
-        className="chief-input-surface"
+        className="chief-input-surface chat-composer-surface"
       >
         <textarea
           ref={textarea}
+          className="chat-composer-textarea"
           aria-label="告诉 Dot 你想做什么"
           placeholder="告诉 Dot 你的想法…"
           value={text}
@@ -97,12 +98,13 @@ export function ChiefComposer({
             }
           }}
         />
-        <div className="chief-input-footer">
+        <div className="chief-input-footer chat-composer-toolbar">
           <span>
             {available ? 'Dot 会在原来的对话中接手' : '正在连接你的 Dot…'}
           </span>
           <button
             type="submit"
+            className="chat-composer-submit"
             aria-label="发送给 Dot"
             disabled={
               !text.trim() || pending || sending || uncertain || !available

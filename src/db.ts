@@ -1,11 +1,53 @@
+import {
+  bindImportantNotificationDatabase,
+  createImportantNotificationSchema,
+} from './personal-agent/results/notifications.js';
+import {
+  bindResultDatabase,
+  createResultSchema,
+} from './personal-agent/results/store.js';
+import {
+  bindRoutineDatabase,
+  createRoutineConfirmationSchema,
+} from './personal-agent/routines/routine-confirm-store.js';
+import {
+  bindComputerTaskRequestDatabase,
+  createComputerTaskRequestSchema,
+} from './personal-agent/computer-tasks/request-store.js';
+import {
+  bindComputerTaskIntentDatabase,
+  createComputerTaskIntentSchema,
+} from './personal-agent/computer-tasks/intent-store.js';
+import {
+  createComputerHomeSchema,
+  bindComputerHomeDatabase,
+} from './personal-agent/computer-resources/home-store.js';
+import {
+  bindComputerScreenLeaseDatabase,
+  createComputerScreenLeaseSchema,
+} from './personal-agent/computer-resources/screen-lease.js';
+import {
+  bindCollaborationBridgeDatabase,
+  createCollaborationBridgeSchema,
+} from './personal-agent/collaboration/bridge-store.js';
+import {
+  bindCollaborationUiDatabase,
+  createCollaborationUiSchema,
+} from './personal-agent/collaboration/ui-storage.js';
+import { createCollaborationMailboxSchema } from './personal-agent/collaboration/mailbox-schema.js';
+import { bindCollaborationMailboxDatabase } from './personal-agent/collaboration/mailbox-store.js';
+import { bindCollaborationDatabase } from './personal-agent/collaboration/store.js';
+import { createCollaborationSchema } from './personal-agent/collaboration/schema.js';
 import { createGroupDiscussionSchema } from './bot-groups/discussion-schema.js';
 import { bindGroupDiscussionDatabase } from './bot-groups/discussion-store.js';
+import { createGroupChannelBridgeSchema } from './bot-groups/channel-bridge-schema.js';
+import { bindChannelBridgeDatabase } from './bot-groups/channel-bridge-store.js';
 import crypto from 'crypto';
 import Database from './sqlite-compat.js';
 import fs from 'fs';
 import path from 'path';
 
-import { STORE_DIR, GROUPS_DIR } from './config.js';
+import { STORE_DIR } from './config.js';
 import { normalizeAgentEffort } from './agent-effort.js';
 import { logger } from './logger.js';
 import {
@@ -139,6 +181,10 @@ import {
   bindMessageFeedbackDatabase,
   createMessageFeedbackSchema,
 } from './personal-agent/message-feedback.js';
+import {
+  bindSmartHomeDatabase,
+  createSmartHomeSchema,
+} from './smart-home/store.js';
 
 let db: InstanceType<typeof Database>;
 /**
@@ -146,7 +192,7 @@ let db: InstanceType<typeof Database>;
  * restating the number. Hardcoding it meant every schema bump edited a dozen
  * unrelated test files, which is churn that hides real assertion changes.
  */
-export const CURRENT_SCHEMA_VERSION = 107;
+export const CURRENT_SCHEMA_VERSION = 124;
 
 export function isDatabaseInitialized(): boolean {
   return Boolean(db?.open);
@@ -524,6 +570,17 @@ export function initDatabase(): void {
     throw error;
   }
 
+  // Older migrations rebuild tables referenced by these triggers. Remove any
+  // previously installed triggers after the backup and recreate them at head.
+  if (
+    rawSchemaVersionBeforeInit !== null &&
+    Number(rawSchemaVersionBeforeInit) < 121
+  ) {
+    db.exec(`DROP TRIGGER IF EXISTS important_goal_terminal;
+      DROP TRIGGER IF EXISTS important_task_terminal;
+      DROP TRIGGER IF EXISTS important_approval_pending;`);
+  }
+
   // Enable WAL mode for better concurrency and performance only after the
   // upgrade backup gate has completed without mutating the source schema.
   db.exec('PRAGMA journal_mode = WAL');
@@ -621,6 +678,7 @@ export function initDatabase(): void {
       prompt TEXT NOT NULL,
       schedule_type TEXT NOT NULL,
       schedule_value TEXT NOT NULL,
+      schedule_timezone TEXT,
       context_mode TEXT DEFAULT 'isolated',
       execution_type TEXT DEFAULT 'agent',
       script_command TEXT,
@@ -1312,6 +1370,7 @@ export function initDatabase(): void {
     'INTEGER NOT NULL DEFAULT 0',
   );
   ensureColumn('scheduled_tasks', 'created_by', 'TEXT');
+  ensureColumn('scheduled_tasks', 'schedule_timezone', 'TEXT');
   ensureColumn('scheduled_tasks', 'execution_type', "TEXT DEFAULT 'agent'");
   ensureColumn('scheduled_tasks', 'script_command', 'TEXT');
   ensureColumn('scheduled_tasks', 'notify_channels', 'TEXT');
@@ -2534,6 +2593,8 @@ export function initDatabase(): void {
   // v69 -> v70: additive Personal Goals, linked to the existing Scheduler.
   // v72 -> v73: immutable Goal execution contexts and managed-task marker.
   // v82 -> v83: immutable Group origins and occurrence-to-Handoff contracts.
+  createRoutineConfirmationSchema(db);
+  bindRoutineDatabase(db);
   createPersonalGoalSchema(db);
   bindPersonalGoalDatabase(db);
   // v70 -> v71 runtime identities; v73 -> v74 control intents and answer bindings.
@@ -2545,13 +2606,37 @@ export function initDatabase(): void {
   if (Number(rawSchemaVersionBeforeInit ?? '0') < 79)
     db.exec('DROP TRIGGER IF EXISTS product_cloud_no_runtime_adoption');
   createProductRuntimeSchema(db);
+  createComputerTaskIntentSchema(db);
+  createComputerTaskRequestSchema(db);
+  bindComputerTaskRequestDatabase(db);
+  bindComputerTaskIntentDatabase(db);
+  // v109 -> v110: collaboration metadata; v110 -> v111: frozen spawn payloads.
+  // v115 -> v116: child turn/seat generation bindings.
+  createCollaborationSchema(db);
+  createCollaborationBridgeSchema(db);
+  bindCollaborationBridgeDatabase(db);
+  bindCollaborationDatabase(db);
+  // v111 -> v112: mailbox; v112 -> v113: durable delivery receipts.
+  createCollaborationMailboxSchema(db);
+  bindCollaborationMailboxDatabase(db);
+  // v114 -> v115: per-owner read cursors; v121 -> v122: auto-archive origin.
+  createCollaborationUiSchema(db);
+  bindCollaborationUiDatabase(db);
   bindProductRuntimeDatabase(db);
+  createComputerHomeSchema(db);
+  bindComputerHomeDatabase(db);
+  createComputerScreenLeaseSchema(db);
+  bindComputerScreenLeaseDatabase(db);
   createMessageFeedbackSchema(db);
   bindMessageFeedbackDatabase(db);
   // v71 -> v72 approvals; v73 adds Goal/run scope and expiry/resolution.
   // v92 -> v93: typed MCP call approvals/dispatch receipts, preserving artifact CHECKs.
   createApprovalSchema(db);
   bindApprovalDatabase(db);
+  createResultSchema(db);
+  bindResultDatabase(db);
+  createImportantNotificationSchema(db);
+  bindImportantNotificationDatabase(db);
   // v74 -> v75: signed GitHub event receipts and bounded Goal subscriptions.
   createGithubTriggerSchema(db);
   bindGithubTriggerDatabase(db);
@@ -2572,6 +2657,13 @@ export function initDatabase(): void {
   // v87 -> v88: deferred turns, versioned relay and owner-confirmed independent Group work.
   createGroupDiscussionSchema(db);
   bindGroupDiscussionDatabase(db);
+  // v107 -> v108: owner-scoped smart home providers, devices, grants,
+  // idempotent command receipts and event projection.
+  createSmartHomeSchema(db);
+  bindSmartHomeDatabase(db);
+  // v123 -> v124: explicitly bound IM entrances to existing native Groups.
+  createGroupChannelBridgeSchema(db);
+  bindChannelBridgeDatabase(db);
 
   db.prepare(
     'INSERT OR REPLACE INTO router_state (key, value) VALUES (?, ?)',
@@ -4428,8 +4520,8 @@ export function createTask(task: CreateTaskInput): void {
   const updatedAt = task.updated_at ?? task.created_at;
   db.prepare(
     `
-    INSERT INTO scheduled_tasks (id, group_folder, chat_jid, prompt, schedule_type, schedule_value, context_mode, execution_type, script_command, execution_mode, next_run, status, created_at, created_by, notify_channels, revision, updated_at, deleted_at, delivery_route_jid)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO scheduled_tasks (id, group_folder, chat_jid, prompt, schedule_type, schedule_value, schedule_timezone, context_mode, execution_type, script_command, execution_mode, next_run, status, created_at, created_by, notify_channels, revision, updated_at, deleted_at, delivery_route_jid)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     task.id,
@@ -4438,6 +4530,7 @@ export function createTask(task: CreateTaskInput): void {
     toUtf8String(task.prompt, 'scheduled_tasks.prompt'),
     task.schedule_type,
     task.schedule_value,
+    task.schedule_timezone ?? null,
     task.context_mode || 'isolated',
     task.execution_type || 'agent',
     task.script_command == null
@@ -4642,6 +4735,7 @@ export function updateTask(
       | 'prompt'
       | 'schedule_type'
       | 'schedule_value'
+      | 'schedule_timezone'
       | 'context_mode'
       | 'execution_type'
       | 'execution_mode'
@@ -4669,6 +4763,10 @@ export function updateTask(
   if (updates.schedule_value !== undefined) {
     fields.push('schedule_value = ?');
     values.push(updates.schedule_value);
+  }
+  if (updates.schedule_timezone !== undefined) {
+    fields.push('schedule_timezone = ?');
+    values.push(updates.schedule_timezone);
   }
   if (updates.context_mode !== undefined) {
     fields.push('context_mode = ?');
@@ -4777,6 +4875,8 @@ export function updateTaskWithRevision(
     pushText('schedule_type', updates.schedule_type);
   if (updates.schedule_value !== undefined)
     pushText('schedule_value', updates.schedule_value);
+  if (updates.schedule_timezone !== undefined)
+    pushText('schedule_timezone', updates.schedule_timezone);
   if (updates.context_mode !== undefined)
     pushText('context_mode', updates.context_mode);
   if (updates.execution_type !== undefined)
@@ -5170,6 +5270,9 @@ function taskDefinitionSnapshot(
     execution_mode: task.execution_mode ?? null,
     script_command: task.script_command,
     notify_channels: task.notify_channels ?? null,
+    ...(task.schedule_timezone
+      ? { schedule_timezone: task.schedule_timezone }
+      : {}),
     personal_goal: snapshotPersonalGoalExecution(task.id),
   };
 }
@@ -13166,7 +13269,17 @@ export function updateAgentContextInfo(
 export function deleteCompletedAgents(beforeTimestamp: string): number {
   const result = db
     .prepare(
-      "DELETE FROM agents WHERE kind IN ('task', 'spawn') AND status IN ('completed', 'error') AND completed_at IS NOT NULL AND completed_at < ?",
+      `DELETE FROM agents WHERE kind IN ('task', 'spawn') AND status IN ('completed', 'error') AND completed_at IS NOT NULL AND completed_at < ?
+        AND NOT EXISTS (SELECT 1 FROM product_session_runtimes r WHERE r.session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM collaboration_threads t WHERE t.thread_id=agents.id OR t.root_session_id=agents.id OR t.parent_session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM collaboration_spawn_payloads p WHERE p.child_session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM goal_execution_contexts g WHERE g.session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM product_approvals a WHERE a.session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM structured_result_heads r WHERE r.session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM computer_task_requests r WHERE r.parent_session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM computer_task_sessions s WHERE s.session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM bot_group_dot_sessions s WHERE s.session_id=agents.id)
+        AND NOT EXISTS (SELECT 1 FROM bot_handoff_session_origins h WHERE h.session_id=agents.id)`,
     )
     .run(beforeTimestamp);
   return result.changes;
@@ -13187,6 +13300,8 @@ export function archiveInactiveConversationAgents(
       `UPDATE agents SET status = 'completed', completed_at = ?
        WHERE kind IN ('conversation', 'spawn') AND status IN ('running', 'idle')
          AND COALESCE(last_active_at, created_at) < ?
+         AND NOT EXISTS (SELECT 1 FROM collaboration_threads t WHERE t.thread_id=agents.id OR t.root_session_id=agents.id OR t.parent_session_id=agents.id)
+         AND NOT EXISTS (SELECT 1 FROM collaboration_spawn_payloads p WHERE p.child_session_id=agents.id)
          AND NOT EXISTS (SELECT 1 FROM bot_group_dot_sessions s WHERE s.session_id=agents.id)
          AND NOT EXISTS (SELECT 1 FROM bot_handoff_session_origins h WHERE h.session_id=agents.id)`,
     )
@@ -14817,6 +14932,7 @@ export function closeDatabase(): void {
   bindChannelReliabilityDatabase(null);
   bindWorkspaceMemoryDatabase(null);
   bindOwnerProfileDatabase(null);
+  bindRoutineDatabase(null);
   bindPersonalGoalDatabase(null);
   bindGithubTriggerDatabase(null);
   bindPersonalMemoryDatabase(null);
@@ -14824,8 +14940,19 @@ export function closeDatabase(): void {
   bindBotGroupDatabase(null);
   bindBotHandoffDatabase(null);
   bindGroupDiscussionDatabase(null);
+  bindChannelBridgeDatabase(null);
+  bindComputerHomeDatabase(null);
+  bindComputerScreenLeaseDatabase(null);
   bindProductRuntimeDatabase(null);
+  bindComputerTaskIntentDatabase(null);
+  bindComputerTaskRequestDatabase(null);
+  bindCollaborationBridgeDatabase(null);
+  bindCollaborationUiDatabase(null);
+  bindCollaborationDatabase(null);
+  bindCollaborationMailboxDatabase(null);
   bindMessageFeedbackDatabase(null);
+  bindImportantNotificationDatabase(null);
+  bindResultDatabase(null);
   bindApprovalDatabase(null);
   if (db) {
     db.close();

@@ -1,3 +1,4 @@
+import { SHELL_VARIANT } from '../features/rakazo-shell/flag';
 import { buildDiscussionSettings } from '../features/bot-groups/discussion-settings';
 import { SettingsDrawerTrigger } from '../components/layout/SettingsDrawer';
 import { ConversationMessageBody } from '../components/chat/ConversationMessageBody';
@@ -14,6 +15,9 @@ import {
 } from '../features/bot-groups/DiscussionControls';
 import { CreateBotGroupForm } from '../features/bot-groups/CreateBotGroupForm';
 import { GroupSettingsSheet } from '../features/bot-groups/GroupSettingsSheet';
+import { groupAttentionCount } from '../features/bot-groups/group-header-model';
+import '../styles/group-workspace.css';
+import '../styles/feishu-group.css';
 import {
   ConversationNavigationTrigger,
   useQuickBot,
@@ -39,12 +43,20 @@ import { Sheet } from '../components/ui/sheet';
 import {
   ArrowLeft,
   ArrowUp,
+  CircleDot,
+  ChevronDown,
+  Info,
+  MessageCircle,
+  PanelRight,
   RefreshCw,
   Settings,
-  Settings2,
+  Users,
 } from 'lucide-react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
+import { browserServerIdentity } from '../hooks/useComposerDraft';
+import { useGroupComposerDraft } from '../features/bot-groups/useGroupComposerDraft';
+import { retryGroupCommandWithDraft } from '../features/bot-groups/retryGroupCommandWithDraft';
 import { ConversationDock } from '../components/chat/ConversationDock';
 import { api } from '../api/client';
 import { wsManager } from '../api/ws';
@@ -68,7 +80,8 @@ type Options = {
   profiles: { id: string; name: string; is_default: number }[];
   workspaces: { jid: string; name: string; profile_id: string }[];
 };
-const control = 'min-h-11 rounded-lg border bg-background px-3 text-sm';
+const control =
+  'min-h-11 min-w-0 max-w-full rounded-lg border bg-background px-3 text-sm';
 const button = 'min-h-11 rounded-lg border px-4 text-sm disabled:opacity-50';
 
 export function BotGroupsPage() {
@@ -189,6 +202,7 @@ function GroupConversation({ id }: { id: string }) {
   const openedWork = useRef<string | null>(null);
   const desktop = useMediaQuery('(min-width: 768px)');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const { keyboardHeight } = useKeyboardHeight();
   const timeline = useRef<HTMLElement>(null),
     stick = useRef(true),
@@ -203,8 +217,35 @@ function GroupConversation({ id }: { id: string }) {
     [cloudDevicesEnabled, setCloudDevicesEnabled] = useState(false),
     [dispatch, setDispatch] = useState(true),
     [options, setOptions] = useState<Options>({ profiles: [], workspaces: [] });
-  const [draft, setDraft] = useState(''),
-    [mentions, setMentions] = useState<string[]>([]);
+  const [configurationError, setConfigurationError] = useState('');
+  const [checkingConfiguration, setCheckingConfiguration] = useState(true);
+  const refreshConfiguration = useRef<() => void>(() => {});
+  const {
+    draft,
+    setDraft,
+    mentions,
+    setMentions,
+    snapshot: draftSnapshot,
+    clearCommitted,
+    beginSubmission,
+    discardPending,
+    allowRetry,
+    pendingSubmission,
+    pendingNeedsReview,
+    restoredDraft,
+    acknowledgeRestored,
+    isCurrent: isCurrentDraft,
+    storageAvailable,
+  } = useGroupComposerDraft(
+    actor
+      ? {
+          server: browserServerIdentity(),
+          accountId: actor,
+          kind: 'group',
+          conversationId: id,
+        }
+      : null,
+  );
   const [username, setUsername] = useState(''),
     [role, setRole] = useState('member');
   const [rename, setRename] = useState(''),
@@ -219,26 +260,33 @@ function GroupConversation({ id }: { id: string }) {
   current.current = snapshot;
   useEffect(() => {
     let alive = true;
-    setEnabled(false);
-    setHandoffsEnabled(false);
-    setCloudHandoffsEnabled(false);
-    setCloudApprovalsEnabled(false);
-    setCloudDevicesEnabled(false);
+    let generation = 0;
     setOptions({ profiles: [], workspaces: [] });
-    setDraft('');
-    setMentions([]);
-    void Promise.all([
-      api.get<{
-        enabled: boolean;
-        handoffs_enabled?: boolean;
-        cloud_handoffs_enabled?: boolean;
-        cloud_approvals_enabled?: boolean;
-        cloud_devices_enabled?: boolean;
-      }>('/api/bot-groups/availability'),
-      api.get<Options>('/api/bot-groups/options'),
-    ])
-      .then(([availability, choices]) => {
-        if (alive && useAuthStore.getState().user?.id === actor) {
+    const load = async () => {
+      const ticket = ++generation;
+      const currentRequest = () =>
+        alive &&
+        ticket === generation &&
+        useAuthStore.getState().user?.id === actor;
+      setEnabled(false);
+      setHandoffsEnabled(false);
+      setCloudHandoffsEnabled(false);
+      setCloudApprovalsEnabled(false);
+      setCloudDevicesEnabled(false);
+      setCheckingConfiguration(true);
+      setConfigurationError('');
+      try {
+        const [availability, choices] = await Promise.all([
+          api.get<{
+            enabled: boolean;
+            handoffs_enabled?: boolean;
+            cloud_handoffs_enabled?: boolean;
+            cloud_approvals_enabled?: boolean;
+            cloud_devices_enabled?: boolean;
+          }>('/api/bot-groups/availability'),
+          api.get<Options>('/api/bot-groups/options'),
+        ]);
+        if (currentRequest()) {
           setEnabled(availability.enabled);
           setHandoffsEnabled(availability.handoffs_enabled === true);
           setCloudHandoffsEnabled(availability.cloud_handoffs_enabled === true);
@@ -248,10 +296,22 @@ function GroupConversation({ id }: { id: string }) {
           );
           setOptions(choices);
         }
-      })
-      .catch(() => {});
+      } catch {
+        if (currentRequest()) {
+          setConfigurationError('未能读取群聊配置，请重新检查后继续。');
+        }
+      } finally {
+        if (currentRequest()) setCheckingConfiguration(false);
+      }
+    };
+    refreshConfiguration.current = () => void load();
+    const unsubscribe = wsManager.on('connected', () => void load());
+    void load();
     return () => {
       alive = false;
+      generation++;
+      refreshConfiguration.current = () => {};
+      unsubscribe();
     };
   }, [actor, id]);
   useEffect(() => {
@@ -271,6 +331,8 @@ function GroupConversation({ id }: { id: string }) {
   const pendingMessage =
     command.pending?.path === `/api/bot-groups/${id}/messages`;
   async function send() {
+    const submittedDraft = draftSnapshot();
+    if (!beginSubmission(submittedDraft)) return;
     const reply = await command.submit(
       `/api/bot-groups/${id}/messages`,
       'POST',
@@ -282,10 +344,7 @@ function GroupConversation({ id }: { id: string }) {
           : {}),
       },
     );
-    if (reply) {
-      setDraft('');
-      setMentions([]);
-    }
+    if (reply) clearCommitted(submittedDraft);
     finish();
   }
   async function page() {
@@ -327,6 +386,36 @@ function GroupConversation({ id }: { id: string }) {
     !command.busy &&
     !command.pending;
   const configurable = verified && !command.busy && !command.pending;
+  const availableBotCount =
+    snapshot?.members.filter(
+      (member) =>
+        member.kind === 'bot' && member.state === 'active' && member.available,
+    ).length ?? 0;
+  const activeBots =
+    snapshot?.members.filter(
+      (member) => member.kind === 'bot' && member.state === 'active',
+    ) ?? [];
+  const attentionCount = groupAttentionCount(snapshot, verified);
+  const discussionRun = snapshot?.discussion?.run;
+  const discussionLabel = !verified
+    ? '待同步'
+    : snapshot?.group.state === 'archived'
+      ? '已归档'
+      : discussionRun?.stop_state === 'uncertain'
+        ? '状态待核对'
+        : discussionRun?.stop_state === 'stopping'
+          ? '正在停止'
+          : discussionRun?.status === 'running'
+            ? '讨论中'
+            : discussionRun?.status === 'waiting_user'
+              ? '等待确认'
+              : handoffsEnabled && snapshot?.discussion?.settings?.enabled
+                ? '团队协作'
+                : '群聊';
+  const discussionNeedsReview =
+    verified &&
+    (discussionRun?.status === 'waiting_user' ||
+      discussionRun?.stop_state === 'uncertain');
   const commandRef = useRef(command);
   commandRef.current = command;
   const post = useCallback(
@@ -479,6 +568,15 @@ function GroupConversation({ id }: { id: string }) {
   const commandFeedback = (
     <>
       {command.error && <p role="alert">{command.error}</p>}
+      {command.errorCode ===
+        'BOT_HANDOFF_RUNTIME_CONFIGURATION_UNAVAILABLE' && (
+        <Link
+          to="/bots"
+          className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4"
+        >
+          检查 Dot 配置
+        </Link>
+      )}
       {command.pending && (
         <div className="rounded-xl border p-3">
           <p className="text-sm" role="status">
@@ -490,11 +588,20 @@ function GroupConversation({ id }: { id: string }) {
             className={button + ' mt-2'}
             disabled={command.busy || !verified || !snapshot}
             onClick={async () => {
-              const reply = await command.retry();
-              if (reply && pendingMessage) {
-                setDraft('');
-                setMentions([]);
-              }
+              const pendingBody = command.pending?.body;
+              const matchesDraft =
+                pendingBody?.content === draft &&
+                JSON.stringify(pendingBody?.mentions ?? []) ===
+                  JSON.stringify(mentions);
+              await retryGroupCommandWithDraft({
+                pendingMessage,
+                matchesDraft,
+                snapshot: draftSnapshot,
+                beginSubmission,
+                retry: command.retry,
+                isCurrent: isCurrentDraft,
+                clearCommitted,
+              });
               finish();
             }}
           >
@@ -506,7 +613,7 @@ function GroupConversation({ id }: { id: string }) {
   );
   return (
     <main
-      className="group-conversation"
+      className="group-conversation feishu-group-conversation"
       data-conversation-canvas
       aria-busy={!snapshot && refreshing}
       data-sync-state={verified ? 'verified' : 'unverified'}
@@ -514,58 +621,195 @@ function GroupConversation({ id }: { id: string }) {
       aria-label="群聊会话"
     >
       <header className="group-conversation-header">
-        {navigation && !desktop ? (
-          <ConversationNavigationTrigger />
-        ) : (
-          <Link
-            to="/bot-groups"
-            aria-label="返回群聊列表"
-            className="product-icon-action"
-          >
-            <ArrowLeft size={19} />
-          </Link>
-        )}
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-medium">
-            {snapshot?.group.name ?? '群聊'}
-          </h1>
-          <p className="truncate text-xs text-muted-foreground">
-            {snapshot?.members
-              .filter(
-                (member) => member.kind === 'bot' && member.state === 'active',
-              )
-              .map((member) => member.display_name)
-              .join(' · ')}
-          </p>
+        <div className="feishu-group-heading-row">
+          {SHELL_VARIANT === 'rakazo' && !desktop ? (
+            <Link
+              to="/inbox"
+              aria-label="返回会话列表"
+              className="product-icon-action"
+            >
+              <ArrowLeft size={19} />
+            </Link>
+          ) : navigation && !desktop ? (
+            <ConversationNavigationTrigger />
+          ) : (
+            <Link
+              to="/bot-groups"
+              aria-label="返回群聊列表"
+              className="product-icon-action"
+            >
+              <ArrowLeft size={19} />
+            </Link>
+          )}
+          <span className="feishu-group-avatar" aria-hidden="true">
+            <Users size={23} />
+          </span>
+          <div className="group-workspace-heading min-w-0 flex-1">
+            <div className="group-workspace-title-row">
+              <h1 className="truncate text-base font-medium">
+                {snapshot?.group.name ?? '群聊'}
+              </h1>
+              {snapshot && (
+                <span className="feishu-group-member-count" title="当前群成员">
+                  <Users size={13} aria-hidden="true" />
+                  {
+                    snapshot.members.filter(
+                      (member) => member.state === 'active',
+                    ).length
+                  }
+                </span>
+              )}
+              {snapshot && (
+                <span
+                  className="group-workspace-mode"
+                  data-review={discussionNeedsReview}
+                >
+                  {discussionLabel}
+                </span>
+              )}
+            </div>
+            <p
+              className="group-workspace-members truncate text-xs text-muted-foreground"
+              title={activeBots
+                .map((member) => member.display_name)
+                .join(' · ')}
+            >
+              {activeBots.length
+                ? activeBots.map((member) => member.display_name).join(' · ')
+                : '邀请 Dot，一起完成工作'}
+            </p>
+          </div>
+          <div className="group-workspace-actions">
+            <span className="group-workspace-sync" data-verified={verified}>
+              {verified
+                ? '已与服务端同步'
+                : refreshing
+                  ? '正在核对状态'
+                  : '等待重新同步'}
+            </span>
+            {attentionCount > 0 && (
+              <button
+                type="button"
+                className="group-review-button"
+                aria-label={`查看 ${attentionCount} 项待确认事项`}
+                aria-haspopup="dialog"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <CircleDot size={14} aria-hidden="true" />
+                <span>{attentionCount}</span>
+                <span className="group-review-label">项待确认</span>
+              </button>
+            )}
+            <span className="group-mobile-pocket md:hidden">
+              <PocketTrigger />
+            </span>
+            <SettingsDrawerTrigger className="md:hidden shrink-0">
+              <Settings size={18} />
+            </SettingsDrawerTrigger>
+            <button
+              type="button"
+              aria-label="刷新群聊"
+              onClick={() => {
+                refresh();
+                refreshConfiguration.current();
+              }}
+              className={
+                verified
+                  ? 'sr-only focus:not-sr-only min-h-11 text-xs text-muted-foreground'
+                  : 'product-icon-action'
+              }
+            >
+              <RefreshCw size={19} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              ref={settingsButtonRef}
+              className="group-team-button"
+              aria-label="群聊设置"
+              title="团队与授权"
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <span>团队与授权</span>
+              <PanelRight size={17} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <PocketTrigger />
-        <SettingsDrawerTrigger className="md:hidden shrink-0">
-          <Settings size={18} />
-        </SettingsDrawerTrigger>
-        <button
-          type="button"
-          aria-label="刷新群聊"
-          onClick={refresh}
-          className={
-            verified
-              ? 'sr-only focus:not-sr-only min-h-11 text-xs text-muted-foreground'
-              : 'product-icon-action'
-          }
-        >
-          <RefreshCw size={19} aria-hidden="true" />
-        </button>
-        <button
-          className="product-icon-action"
-          aria-label="群聊设置"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings2 size={19} />
-        </button>
+        <nav className="feishu-conversation-tabs" aria-label="群聊快捷入口">
+          <button
+            type="button"
+            className={!settingsOpen ? 'is-active' : undefined}
+            aria-label="查看群消息"
+            aria-pressed={!settingsOpen}
+            onClick={() => setSettingsOpen(false)}
+          >
+            <MessageCircle size={15} aria-hidden="true" />
+            消息
+          </button>
+          <button
+            type="button"
+            className={settingsOpen ? 'is-active' : undefined}
+            aria-label="查看群成员与授权"
+            aria-pressed={settingsOpen}
+            aria-haspopup="dialog"
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Users size={15} aria-hidden="true" />
+            团队与授权
+          </button>
+          {attentionCount > 0 && (
+            <button
+              type="button"
+              aria-label="查看群待确认事项"
+              aria-haspopup="dialog"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <CircleDot size={15} aria-hidden="true" />
+              待确认<span className="feishu-tab-count">{attentionCount}</span>
+            </button>
+          )}
+        </nav>
       </header>
+      {snapshot?.group.description && (
+        <details className="feishu-group-intro">
+          <summary>
+            <Info size={16} aria-hidden="true" />
+            <span className="feishu-group-intro-label">群简介</span>
+            <span className="feishu-group-intro-preview">
+              {snapshot.group.description}
+            </span>
+            <ChevronDown
+              className="feishu-group-intro-chevron"
+              size={15}
+              aria-hidden="true"
+            />
+          </summary>
+          <p>{snapshot.group.description}</p>
+        </details>
+      )}
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
+      )}
+      {checkingConfiguration && (
+        <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          正在核对群聊配置…
+        </p>
+      )}
+      {configurationError && (
+        <div className="flex flex-wrap items-center gap-2 px-3 text-sm">
+          <p role="alert">{configurationError}</p>
+          <button
+            type="button"
+            className="min-h-11 text-primary underline underline-offset-4"
+            onClick={() => refreshConfiguration.current()}
+          >
+            重新检查配置
+          </button>
+        </div>
       )}
       {snapshot && (
         <>
@@ -693,6 +937,20 @@ function GroupConversation({ id }: { id: string }) {
               .map(activity)}
           </section>
           <ConversationDock>
+            {verified &&
+              handoffsEnabled &&
+              snapshot.group.state === 'active' && (
+                <p
+                  role="status"
+                  aria-label="群聊讨论配置"
+                  className="px-3 pt-2 text-xs text-muted-foreground"
+                >
+                  {availableBotCount} 个可用 Dot ·{' '}
+                  {snapshot.discussion?.settings?.enabled
+                    ? '已开启相互讨论'
+                    : '尚未开启相互讨论'}
+                </p>
+              )}
             {owner &&
               handoffsEnabled &&
               !snapshot.discussion?.settings?.enabled && (
@@ -723,7 +981,7 @@ function GroupConversation({ id }: { id: string }) {
                     ? '继续群聊讨论'
                     : '允许 Dot 相互回应'}
                   <span className="ml-2 text-xs text-muted-foreground">
-                    受模型用量上限约束
+                    发送消息后开始，受模型用量上限约束
                   </span>
                 </button>
               )}
@@ -778,13 +1036,51 @@ function GroupConversation({ id }: { id: string }) {
               )}
             {!settingsOpen && commandFeedback}
             <form
-              className="group-composer"
+              className="group-composer chat-composer-surface"
               onSubmit={(event) => {
                 event.preventDefault();
                 stick.current = true;
                 void send();
               }}
             >
+              {restoredDraft && !pendingSubmission && (
+                <div role="status">
+                  已恢复本地草稿，请核对是否已发送。{' '}
+                  <button
+                    type="button"
+                    className="min-h-11 underline"
+                    onClick={acknowledgeRestored}
+                  >
+                    已核对
+                  </button>
+                </div>
+              )}
+              {pendingSubmission && (
+                <div role="status">
+                  此前提交可能已发送，请先核对；不会自动重发。{' '}
+                  {pendingNeedsReview && (
+                    <button
+                      type="button"
+                      className="min-h-11 underline"
+                      onClick={allowRetry}
+                    >
+                      核对后继续重试
+                    </button>
+                  )}{' '}
+                  <button
+                    type="button"
+                    className="min-h-11 underline"
+                    onClick={discardPending}
+                  >
+                    清除待核对草稿
+                  </button>
+                </div>
+              )}
+              {!storageAvailable && (
+                <p role="status">
+                  草稿无法可靠保存，已发送的旧草稿可能重新出现；请核对后再发送。
+                </p>
+              )}
               <MentionComposer
                 key={String(actor) + id}
                 value={
@@ -809,7 +1105,7 @@ function GroupConversation({ id }: { id: string }) {
                 }}
               />
               <button
-                className="group-send"
+                className="group-send chat-composer-submit"
                 aria-label="发送群聊消息"
                 disabled={!writable || !draft.trim()}
               >
@@ -818,7 +1114,41 @@ function GroupConversation({ id }: { id: string }) {
             </form>
           </ConversationDock>
           <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-            <GroupSettingsSheet side={desktop ? 'right' : 'bottom'}>
+            <GroupSettingsSheet
+              side={desktop ? 'right' : 'bottom'}
+              returnFocus={settingsButtonRef}
+            >
+              <section className="group-panel-overview" aria-label="团队概览">
+                <h3>{snapshot.group.name}</h3>
+                {snapshot.group.description && (
+                  <p>{snapshot.group.description}</p>
+                )}
+                <div className="group-panel-dots">
+                  {activeBots.map((member) => (
+                    <span key={member.id} className="group-panel-dot">
+                      <BotIdentityAvatar
+                        bot={memberIdentity(member)}
+                        state={botWorkAvatarState(
+                          snapshot.handoffs,
+                          member.subject_id,
+                          verified && member.available,
+                        )}
+                        size="sm"
+                      />
+                      <span>{member.display_name}</span>
+                    </span>
+                  ))}
+                </div>
+                <div className="group-panel-overview-meta">
+                  <span>{activeBots.length} 位 Dot</span>
+                  <span>{discussionLabel}</span>
+                  {attentionCount > 0 && (
+                    <span className="group-panel-attention">
+                      {attentionCount} 项待确认
+                    </span>
+                  )}
+                </div>
+              </section>
               <details className="border-b px-4 py-2">
                 <summary className="min-h-11 cursor-pointer py-3 text-sm">
                   讨论详情
@@ -848,7 +1178,7 @@ function GroupConversation({ id }: { id: string }) {
                 />
               </details>
               {handoffsEnabled && owner && (
-                <label className="flex min-h-11 items-center gap-2 text-sm">
+                <label className="flex min-h-11 items-center gap-2 px-4 text-sm">
                   <input
                     type="checkbox"
                     aria-label="发送消息时让 Dot 回复"
@@ -934,8 +1264,8 @@ function GroupConversation({ id }: { id: string }) {
                   )
                 }
               />
-              <details open className="px-4 py-2">
-                <summary className="cursor-pointer font-medium">
+              <details open className="group-member-section px-4 py-2">
+                <summary className="min-h-11 cursor-pointer py-3 font-medium">
                   成员与范围
                 </summary>
                 <p className="my-3 text-xs text-muted-foreground">
@@ -946,10 +1276,11 @@ function GroupConversation({ id }: { id: string }) {
                   {snapshot.members.map((member) => (
                     <li
                       key={member.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                      className="group-member-card flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                      data-member-kind={member.kind}
                     >
-                      <div>
-                        <p>
+                      <div className="group-member-identity">
+                        <p className="group-member-name">
                           {member.kind === 'bot' && (
                             <BotIdentityAvatar
                               bot={memberIdentity(member)}
@@ -958,19 +1289,21 @@ function GroupConversation({ id }: { id: string }) {
                                 member.subject_id,
                                 verified && member.available,
                               )}
-                              size="xs"
+                              size="sm"
                             />
                           )}
-                          {member.display_name} ·{' '}
-                          {member.kind === 'bot'
-                            ? 'Bot'
-                            : member.role === 'owner'
-                              ? '群主'
-                              : member.role === 'moderator'
-                                ? '管理员'
-                                : '成员'}
+                          <span>{member.display_name}</span>
+                          <span className="group-member-role">
+                            {member.kind === 'bot'
+                              ? 'Dot'
+                              : member.role === 'owner'
+                                ? '群主'
+                                : member.role === 'moderator'
+                                  ? '管理员'
+                                  : '成员'}
+                          </span>
                         </p>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="group-member-status text-xs text-muted-foreground">
                           {member.state === 'active'
                             ? member.available
                               ? '可用'
@@ -1055,13 +1388,13 @@ function GroupConversation({ id }: { id: string }) {
                                   <summary className="min-h-11 cursor-pointer py-3 text-xs">
                                     高级执行设置
                                   </summary>
-                                  <label className="text-xs">
+                                  <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                                     范围
                                     <select
                                       aria-label={
                                         '工作区范围 ' + member.display_name
                                       }
-                                      className={control + ' ml-2'}
+                                      className={control}
                                       value={member.scope_workspace_jid ?? ''}
                                       disabled={!writable}
                                       onChange={(event) =>
@@ -1267,31 +1600,33 @@ function GroupConversation({ id }: { id: string }) {
                   />
                 </details>
               )}
-              <details className="py-3 text-xs text-muted-foreground">
+              <details className="px-4 py-3 text-xs text-muted-foreground">
                 <summary className="min-h-11 cursor-pointer py-3">
                   查看同步详情
                 </summary>
                 版本 {snapshot.revision} · 序号 {snapshot.last_seq}
               </details>
               {(handoffsEnabled || !!snapshot.handoffs?.length) && (
-                <GroupExecutions
-                  snapshot={snapshot}
-                  showTasks={false}
-                  verified={configurable}
-                  enabled={handoffsEnabled}
-                  cloudEnabled={cloudHandoffsEnabled}
-                  cloudApprovalsEnabled={cloudApprovalsEnabled}
-                  cloudDevicesEnabled={cloudDevicesEnabled}
-                  post={async (path, body) => {
-                    const reply = await command.submit(path, 'POST', body);
-                    finish();
-                    return reply;
-                  }}
-                />
+                <div className="px-4">
+                  <GroupExecutions
+                    snapshot={snapshot}
+                    showTasks={false}
+                    verified={configurable}
+                    enabled={handoffsEnabled}
+                    cloudEnabled={cloudHandoffsEnabled}
+                    cloudApprovalsEnabled={cloudApprovalsEnabled}
+                    cloudDevicesEnabled={cloudDevicesEnabled}
+                    post={async (path, body) => {
+                      const reply = await command.submit(path, 'POST', body);
+                      finish();
+                      return reply;
+                    }}
+                  />
+                </div>
               )}
               {owner && (
                 <form
-                  className="flex flex-wrap gap-2 rounded-xl border p-3"
+                  className="mx-4 flex flex-wrap gap-2 rounded-xl border p-3"
                   onSubmit={async (event) => {
                     event.preventDefault();
                     const reply = await mutate(`/api/bot-groups/${id}`, {
@@ -1332,18 +1667,20 @@ function GroupConversation({ id }: { id: string }) {
                 </form>
               )}
               {owner && snapshot.group.state === 'active' && (
-                <button
-                  className={button}
-                  disabled={!configurable}
-                  onClick={() =>
-                    void mutate(`/api/bot-groups/${id}`, {
-                      expected_revision: snapshot.revision,
-                      state: 'archived',
-                    })
-                  }
-                >
-                  归档群聊
-                </button>
+                <div className="px-4">
+                  <button
+                    className={button}
+                    disabled={!configurable}
+                    onClick={() =>
+                      void mutate(`/api/bot-groups/${id}`, {
+                        expected_revision: snapshot.revision,
+                        state: 'archived',
+                      })
+                    }
+                  >
+                    归档群聊
+                  </button>
+                </div>
               )}
             </GroupSettingsSheet>
           </Sheet>

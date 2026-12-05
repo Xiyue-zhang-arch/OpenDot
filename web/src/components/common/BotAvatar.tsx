@@ -31,7 +31,7 @@ export interface BotAvatarProps {
   className?: string;
   decorative?: boolean;
 }
-const sizes = { xs: 20, sm: 24, md: 32, lg: 40, xl: 112 };
+const sizes = { xs: 20, sm: 26, md: 32, lg: 40, xl: 112 };
 const shapes = [
   'M32 5C47 3 58 15 59 30C61 45 49 58 33 59C17 61 5 49 5 33C3 18 16 6 32 5Z',
   'M31 5C46 4 59 18 58 33C57 48 46 59 30 58C14 57 4 47 6 31C7 15 16 6 31 5Z',
@@ -100,8 +100,8 @@ export function BotAvatar({
           className="bot-avatar-face"
           style={{ translate: identity.gaze + 'px 0' }}
         >
-          <rect x="21" y="25" width="6" height="10" rx="3" />
-          <rect x="38" y="25" width="6" height="10" rx="3" />
+          <rect x="23" y="26" width="5.2" height="9.5" rx="2.6" />
+          <rect x="35.8" y="26" width="5.2" height="9.5" rx="2.6" />
         </g>
       </g>
     </svg>

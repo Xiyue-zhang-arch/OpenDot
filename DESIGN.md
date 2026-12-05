@@ -9,11 +9,62 @@ OpenDot 是 **Personal AI Assistant / Personal AI Team**，不是 Agent 管理�
 
 > 用户打开 OpenDot 后，第一感受应该是“这是我的 AI 助手，我现在就可以和它说话”，而不是“这是一个需要配置的 Agent Dashboard”。
 
-产品结构参考 Grok Bot 的 conversation-first 交互；视觉语法参考 MiniMax Design System 的清晰、轻盈、品牌蓝和统一 token；品牌身份使用 OpenDot 自己的 Dot / Bot Avatar。
+桌面工作台参考飞书的应用导航、会话列表和聊天区结构，保持 conversation-first 交互。
+视觉以用户提供的飞书消息截图为主，保留 OpenDot 品牌和 Dot 身份。
 
 ---
 
 ## 1. Design DNA
+
+当前聊天界面参考用户提供的飞书桌面截图，以及 https://www.feishu.cn/product/messenger 的公开页面。
+此前 OpenDot 公开演示仍作为已有交互的补充参考。桌面采用深灰应用导航、白色会话列表、浅灰消息区。
+常规桌面应用栏 176px，会话列 304px。较窄桌面使用 64px 应用栏和 260px 会话列，手机保持全宽聊天。
+输入区采用 1000px 内容上限、白底细边框和 10px 圆角。桌面发送按钮为 34px 蓝色圆形，
+手机上的发送、附件和提及操作保留至少 44px 触点。私聊、群聊和首页输入区共用 `composer.css`，
+保留原有草稿、输入法、快捷键、附件、停止和审批行为。聊天正文和作者行由 `conversation.css` 统一。
+桌面应用壳统一使用 36px 公共状态栏，连接状态由 WebSocket 与网络状态提供，
+用量、跨设备和主题入口全站一致。私聊与群聊采用两行会话标题区，Dot 配置模型与工作区用轻量标签区分。
+配置模型不能作为历史回复实际使用模型的证明。私聊的记忆入口按当前工作区定位，
+文件与电脑信息收进可关闭的侧面板。群聊的待确认数量只来自已核对且当前用户有权查看的审批快照，
+不同工作区或会话分别计数，同一审批重复出现在快照中时只计一次。未确认的审批不能显示为已完成。
+手机不增加常驻状态栏，保留完整聊天面积和至少 44px 的操作触点。
+会话列表只显示真实消息时间，缺失时间不补造。快捷 Dot 跟随当前会话高亮。
+导航分区均显示展开箭头。Dot 助手与群聊默认展开，工作区与会话管理默认折叠。
+管理区内的工作区与最近会话分区默认折叠。工作区按真实名称组织，展开具体工作区显示其绑定 Dot。
+新建入口统一放在 Dot 助手、群聊和工作区标题行右侧，不在消息标题或列表内重复显示新建工作区行。
+点击工作区标题只展开内容，点击绑定 Dot 才进入该工作区既有会话。搜索时展开匹配内容。
+搜索需区分加载、失败和空结果，清除关键词后将焦点还给搜索框。
+消息操作浮层共用灰白蓝样式，支持方向键、Home、End、Escape 与 Tab，手机触点至少 44px。
+文件列表需区分读取失败与空目录。错误、加载和回执按账号、工作区、目录和请求范围定位，
+晚到结果不能覆盖新请求或其他账号的列表。保留旧数据时必须标明未更新，并提供重试。
+Dot 使用浅色几何轮廓、同色描边和双眼，小头像为 26px。上传图片和显式 emoji 的优先级保持不变，
+同一 Dot 在侧栏、会话标题、消息和成员列表沿用同一份 Profile 身份。状态只反映实际运行数据。
+公开演示中的账号、生产数据、模型用量和审批结果不能复制成真实产品数据。手机继续使用完整聊天布局。
+
+公共展示页的视觉参考包括飞书开放平台首页（https://open.feishu.cn/?lang=zh-CN）。
+采用它清晰的标题层级、浅蓝首屏、蓝色主操作与功能分区节奏，保留 OpenDot 品牌。
+登录后的产品继续遵守本文的 Conversation First 结构。
+
+展示页样式集中在 `web/src/styles/landing.css`。公共页使用局部浅蓝背景
+`--landing-tint` 和产品预览背景 `--landing-preview-bg`，同时提供深色值。
+工作台应用栏采用深灰色，会话列表采用白色，列表选中态使用浅蓝色。
+深灰应用栏的选中项使用更亮的底色和白色文字，不与会话列表选中态混用。
+交互预览必须标明示例，不得将模拟结果、未经验证的指标或外部系统接入作为已完成能力展示。
+
+能力库与智能家居页参考用户提供的产品截图，采用实心品牌蓝分类选中态、
+1440px 内容宽度、桌面 36px 和手机 20px 边距。分类导航进入正常文档流，
+与 AppLayout 共用一个纵向滚动容器，不能遮挡页面标题。智能家居以连接卡片、
+设备卡片和操作记录展示真实数据；未连接时显示接入选择，不填充已连接设备或场景。
+工作区授权放在可展开的次要区域，技术状态与原始数据按需展开。
+相关样式分属 `capabilities.css`、`smart-home.css`、`sidebar-polish.css`，
+保持浅色与深色 token 一致。美化不自动创建连接、授予控制权限或执行设备操作。
+
+全站应用界面使用 `--font-interface`，由 `interface.css` 随应用壳统一加载。
+侧栏链接与操作按钮共用 `SidebarNavigationItem` 的展示约定，以 `aria-current="page"`
+表示当前入口。同一导航区域的选中项统一使用各自的选中颜色和 600 字重，常态为 400 字重；
+行高至少 44px，字号 14px，图标 18px。不得再为某个入口添加单独的选中字体或背景。
+任务、待处理、目标和设置等页面共用标题层级，公共页面标题桌面为 28px、手机为 24px。
+界面字体统一不覆盖 AI 正文的衬线阅读样式和代码的等宽字体。
 
 OpenDot 的设计关键词：
 
@@ -121,28 +172,22 @@ profile.is_default ? 'Chief' : profile.name;
 核心布局：
 
 ```text
-┌────────────────────┬──────────────────────────────────────┐
-│ Dot / Conversation │ Current conversation                 │
-│ rail               │                                      │
-│                    │ message timeline                     │
-│ Mini               │                                      │
-│ Researcher         │                                      │
-│ Developer          │                                      │
-│                    │                                      │
-│ Group chats        │                                      │
-│ Recent             │                                      │
-│                    │                                      │
-│ Work               │  ┌────────────────────────────────┐  │
-│ Settings           │  │ Message your Dot...        ↑   │  │
-└────────────────────┴──┴────────────────────────────────┴──┘
+Application navigation | Conversation list | Current conversation
+Messages                | Dot shortcuts     | Identity and resource tabs
+Work                    | Dots              | Message timeline
+Memory                  | Group chats       | Optional context panel
+Capabilities            | Recent sessions   | Anchored composer
+Settings                | Workspace tools   | Safe area
 ```
 
-默认只保留两个主要视觉平面：
+桌面消息页面保留三个主要区域：
 
-1. 左侧 Dot / Conversation rail
-2. 中间 Conversation canvas
+1. 深灰应用导航
+2. 白色 Dot 与会话列表
+3. 浅灰聊天区
 
-Context、Approval、Goal Detail、Tool Trace 是按需打开的 secondary surface，不是常驻第三栏。
+Context、Approval、Goal Detail、Tool Trace 按需打开，不常驻占据聊天区域。
+工作、记忆和设置等非消息页面只保留应用导航与当前页面，不显示会话列表。
 
 ### 3.2 Mobile
 

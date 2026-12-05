@@ -1142,12 +1142,48 @@ test('a Dot waiting for approval no longer blocks the Group; the run closes only
       ).status,
     ).toBe(200);
     // The result rejoins the same discussion and the coordinator closes it.
-    await waitFor(
-      async () =>
-        (await f.snapshot(base.groupId)).discussion?.run?.status ===
-        'completed',
-      60000,
-    );
+    try {
+      await waitFor(
+        async () =>
+          (await f.snapshot(base.groupId)).discussion?.run?.status ===
+          'completed',
+        60000,
+      );
+    } catch (error) {
+      const stalled = await f.snapshot(base.groupId);
+      const diagnosticDb = new Database(
+        path.join(f.root, 'data/db/messages.db'),
+        {
+          readonly: true,
+        },
+      );
+      try {
+        console.info(
+          'APPROVAL_RESUME_DIAGNOSTIC',
+          JSON.stringify({
+            run: stalled.discussion?.run,
+            awaiting: stalled.discussion?.awaiting,
+            turns: diagnosticDb
+              .prepare(
+                'SELECT ordinal,role,state,parked_reason FROM bot_group_discussion_turns WHERE run_id=? ORDER BY ordinal',
+              )
+              .all(stalled.discussion!.run!.id),
+            runtimes: diagnosticDb
+              .prepare('SELECT session_id,state FROM product_session_runtimes')
+              .all(),
+            inputs: diagnosticDb
+              .prepare(
+                'SELECT session_id,state,failure_json FROM product_session_inputs',
+              )
+              .all(),
+            log: f.diagnostics().slice(-2500),
+          }),
+        );
+      } finally {
+        diagnosticDb.close();
+      }
+      throw error;
+    }
     const settled = await f.snapshot(base.groupId);
     expect(settled.discussion?.awaiting).toHaveLength(0);
     expect(
@@ -1281,9 +1317,9 @@ test('a Group discussion runs on the default container Workspace without Host au
       display_name: 'Container Owner',
     });
     expect(registered.status).toBe(201);
-    expect(
-      ((await registered.json()) as { success?: boolean }).success,
-    ).toBe(true);
+    expect(((await registered.json()) as { success?: boolean }).success).toBe(
+      true,
+    );
 
     const options = await f.json<{ workspaces: { jid: string }[] }>(
       await f.call('/api/bot-groups/options'),
@@ -1299,13 +1335,19 @@ test('a Group discussion runs on the default container Workspace without Host au
       )
     ).snapshot;
     const groupId = groupSnapshot.group.id;
-    const chief = groupSnapshot.members.find((member) => member.kind === 'bot')!;
+    const chief = groupSnapshot.members.find(
+      (member) => member.kind === 'bot',
+    )!;
     groupSnapshot = (
       await f.json<{ snapshot: BotGroupSnapshot }>(
-        await f.call(`/api/bot-groups/${groupId}/members/${chief.id}`, 'PATCH', {
-          scope_workspace_jid: workspaceJid,
-          expected_revision: groupSnapshot.revision,
-        }),
+        await f.call(
+          `/api/bot-groups/${groupId}/members/${chief.id}`,
+          'PATCH',
+          {
+            scope_workspace_jid: workspaceJid,
+            expected_revision: groupSnapshot.revision,
+          },
+        ),
       )
     ).snapshot;
     await f.json(

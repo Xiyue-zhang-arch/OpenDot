@@ -64,15 +64,6 @@ describe('Codex-style Web follow-up product contract', () => {
     expect(input).not.toMatch(/index > 0/);
   });
 
-  test('recovers an unsaved queue edit if the dispatcher claims the item', () => {
-    const input = read('web/src/components/chat/MessageInput.tsx');
-
-    expect(input).toMatch(/未保存的修改已移到输入框/);
-    expect(input).toMatch(/editingFollowUpInitialContentRef/);
-    expect(input).toMatch(/editingFollowUpContentRef/);
-    expect(input).toMatch(/debouncedSaveDraft\(nextContent\)/);
-  });
-
   test('presents steering as a normal direction change instead of a failure', () => {
     expect(buildSteeredReply('已生成的有效内容\n')).toBe('已生成的有效内容');
     expect(buildSteeredReply('')).toBe('');

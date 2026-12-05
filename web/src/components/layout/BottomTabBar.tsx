@@ -1,3 +1,4 @@
+import { SHELL_VARIANT } from '../../features/rakazo-shell/flag';
 import { BotIdentityAvatar } from '../common/BotIdentityAvatar';
 import { profileIdentity } from '../common/bot-avatar/product-state';
 import { useAgentProfilesStore } from '../../stores/agent-profiles';
@@ -24,11 +25,11 @@ export function BottomTabBar() {
       <div className="product-bottom-nav-wrapper">
         <nav className="product-bottom-nav" aria-label="主要导航">
           {navItems.map(({ path, icon: Icon, label }) => {
-            const isActive = productNavActive(
-              path,
-              location.pathname,
-              location.search,
-            );
+            const isActive =
+              (SHELL_VARIANT === 'rakazo' &&
+                path === '/bots' &&
+                location.pathname === '/inbox') ||
+              productNavActive(path, location.pathname, location.search);
             if (path.startsWith('/settings')) {
               return (
                 <SettingsDrawerTrigger
@@ -44,7 +45,11 @@ export function BottomTabBar() {
             return (
               <NavLink
                 key={path}
-                to={path}
+                to={
+                  SHELL_VARIANT === 'rakazo' && path === '/bots'
+                    ? '/inbox'
+                    : path
+                }
                 replace
                 className={isActive ? 'active' : undefined}
                 aria-label={label}

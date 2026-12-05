@@ -28,9 +28,13 @@ import {
   Check,
   Trash2,
 } from 'lucide-react';
-import { useFileStore } from '../../stores/files';
+import { useFileStore, type UploadProgress } from '../../stores/files';
+import { useAuthStore } from '../../stores/auth';
 import {
-  useChatStore,
+  browserServerIdentity,
+  useComposerDraft,
+} from '../../hooks/useComposerDraft';
+import {
   type FollowUpMode,
   type FollowUpQueueAction,
   type QueuedFollowUp,
@@ -71,6 +75,7 @@ interface MessageInputProps {
     followUpBehavior?: FollowUpMode,
   ) => Promise<boolean> | boolean;
   groupJid?: string;
+  draftConversationId?: string;
   disabled?: boolean;
   contextLabel?: string;
   onResetSession?: () => void;
@@ -89,6 +94,7 @@ interface MessageInputProps {
 export function MessageInput({
   onSend,
   groupJid,
+  draftConversationId = groupJid,
   disabled = false,
   contextLabel,
   onResetSession,
@@ -98,12 +104,37 @@ export function MessageInput({
   queuedFollowUps = [],
   onFollowUpAction,
 }: MessageInputProps) {
-  const [content, setContent] = useState('');
+  const accountId = useAuthStore((state) => state.user?.id);
+  const {
+    text: content,
+    setText: setContent,
+    snapshot: draftSnapshot,
+    clearCommitted,
+    beginSubmission,
+    discardPending,
+    allowRetry,
+    pendingSubmission,
+    pendingNeedsReview,
+    restoredDraft,
+    acknowledgeRestored,
+    isCurrent,
+    storageAvailable,
+  } = useComposerDraft(
+    accountId && draftConversationId
+      ? {
+          server: browserServerIdentity(),
+          accountId,
+          kind: 'direct',
+          conversationId: draftConversationId,
+        }
+      : null,
+  );
   const [showActions, setShowActions] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [followUpMode, setFollowUpMode] = useState<FollowUpMode>(() =>
@@ -122,21 +153,44 @@ export function MessageInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  const prevGroupJidRef = useRef<string | undefined>(groupJid);
-  const groupJidRef = useRef(groupJid);
-  groupJidRef.current = groupJid;
 
   // 窄 selector：这是 1200+ 行常驻组件，无 selector 的整 store 订阅会让它在
   // 流式输出的每一帧（rAF 级 set()）都重渲染一次。actions 引用稳定。
   const uploadFiles = useFileStore((s) => s.uploadFiles);
-  const uploading = useFileStore((s) => s.uploading);
-  const uploadProgress = useFileStore((s) => s.uploadProgress);
-  const drafts = useChatStore((s) => s.drafts);
-  const saveDraft = useChatStore((s) => s.saveDraft);
-  const clearDraft = useChatStore((s) => s.clearDraft);
+  const attachmentGeneration = useRef(0);
+  const uploadOperation = useRef(0);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(
+    null,
+  );
+  const uploadComposerFiles = useCallback(
+    async (jid: string, files: File[], generation: number) => {
+      if (generation !== attachmentGeneration.current) return false;
+      const operation = ++uploadOperation.current;
+      const current = () =>
+        attachmentGeneration.current === generation &&
+        uploadOperation.current === operation;
+      if (!current()) return false;
+      setUploadError(null);
+      setUploading(true);
+      try {
+        const ok = await uploadFiles(jid, files, undefined, {
+          isCurrent: current,
+          onProgress: (progress) => {
+            if (current()) setUploadProgress(progress);
+          },
+        });
+        if (!ok && current()) setUploadError('上传失败，请检查文件后重试');
+        return ok && current();
+      } finally {
+        if (current()) {
+          setUploading(false);
+          setUploadProgress(null);
+        }
+      }
+    },
+    [uploadFiles],
+  );
   const { mode: displayMode } = useDisplayMode();
   const isCompact = displayMode === 'compact';
   const isMobile = useMediaQuery('(max-width: 1023px)');
@@ -168,61 +222,25 @@ export function MessageInput({
     };
   }, []);
 
-  // Restore draft when groupJid changes (including initial mount)
-  useEffect(() => {
-    // Save current draft before switching
-    if (prevGroupJidRef.current && prevGroupJidRef.current !== groupJid) {
-      const currentText = content.trim();
-      if (currentText) {
-        saveDraft(prevGroupJidRef.current, currentText);
-      } else {
-        clearDraft(prevGroupJidRef.current);
-      }
-    }
-    prevGroupJidRef.current = groupJid;
-
-    // Load draft for new group
-    const draft = groupJid ? drafts[groupJid] || '' : '';
-    setContent(draft);
-    // Drop pending attachments staged for the previous group — they must not
-    // leak into the newly-selected conversation (会话隔离). Release image
-    // preview object URLs to avoid a memory leak.
-    setPendingImages((prev) => {
-      prev.forEach((img) => URL.revokeObjectURL(img.preview));
+  // Attachments are not persisted and never follow a different account or chat.
+  useLayoutEffect(() => {
+    attachmentGeneration.current += 1;
+    uploadOperation.current += 1;
+    setUploading(false);
+    setUploadProgress(null);
+    setUploadError(null);
+    setShowActions(false);
+    setIsDragOver(false);
+    dragCounterRef.current = 0;
+    setPendingImages((previous) => {
+      previous.forEach((image) => URL.revokeObjectURL(image.preview));
       return [];
     });
     setPendingFiles([]);
-    // Clear any pending debounce timer
-    if (draftTimerRef.current) {
-      clearTimeout(draftTimerRef.current);
-      draftTimerRef.current = undefined;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupJid]);
-
-  // Cleanup debounce timer on unmount, save current draft
-  useEffect(() => {
     return () => {
-      if (draftTimerRef.current) {
-        clearTimeout(draftTimerRef.current);
-      }
+      attachmentGeneration.current += 1;
     };
-  }, []);
-
-  // Debounced draft save
-  const debouncedSaveDraft = useCallback(
-    (text: string) => {
-      if (draftTimerRef.current) {
-        clearTimeout(draftTimerRef.current);
-      }
-      draftTimerRef.current = setTimeout(() => {
-        if (groupJid) {
-          saveDraft(groupJid, text.trim());
-        }
-      }, 300);
-    },
-    [groupJid, saveDraft],
-  );
+  }, [accountId, groupJid, draftConversationId]);
 
   // Auto-resize textarea (1-6 lines)
   // useLayoutEffect runs BEFORE paint → height update is invisible to the user (no jitter)
@@ -279,6 +297,13 @@ export function MessageInput({
     if (!trimmed && !hasPending && !hasImages) return;
     if (disabled || sending) return;
 
+    const sentDraft = draftSnapshot();
+    if (!beginSubmission(sentDraft)) {
+      setSendError(
+        '无法安全提交，尚未发送。请先核对待确认操作或检查设备存储。',
+      );
+      return;
+    }
     setSending(true);
     setSendError(null);
 
@@ -306,21 +331,19 @@ export function MessageInput({
     }
 
     if (ok) {
-      successTap();
-      setContent('');
-      if (groupJid) clearDraft(groupJid);
-      if (draftTimerRef.current) {
-        clearTimeout(draftTimerRef.current);
-        draftTimerRef.current = undefined;
+      clearCommitted(sentDraft);
+      if (!isCurrent(sentDraft)) {
+        setSending(false);
+        return;
       }
+      successTap();
       if (hasPending) setPendingFiles([]);
       if (hasImages) {
         pendingImages.forEach((img) => URL.revokeObjectURL(img.preview));
         setPendingImages([]);
       }
-    } else {
-      // 失败：保留输入、保留附件；同步保存草稿，刷新/崩溃也能恢复。
-      if (groupJid && trimmed) saveDraft(groupJid, trimmed);
+    } else if (isCurrent(sentDraft)) {
+      // Failure leaves the exact input and its persisted draft available for retry.
       setSendError('发送失败，输入已保留，请重试');
       setTimeout(() => setSendError(null), 4000);
     }
@@ -386,13 +409,12 @@ export function MessageInput({
       ? `${content.trimEnd()}\n\n${recovered}`
       : recovered;
     setContent(nextContent);
-    debouncedSaveDraft(nextContent);
     setSendError('这条消息已开始处理，未保存的修改已移到输入框');
     const timer = window.setTimeout(() => setSendError(null), 5000);
     return () => window.clearTimeout(timer);
   }, [
     content,
-    debouncedSaveDraft,
+    setContent,
     editingFollowUpId,
     queuedFollowUps,
     savingFollowUpId,
@@ -418,6 +440,8 @@ export function MessageInput({
     const fileList = e.target.files;
     if (fileList && fileList.length > 0) {
       const files = Array.from(fileList);
+      const generation = attachmentGeneration.current;
+      e.target.value = '';
       setShowActions(false);
 
       // Separate image files from regular files
@@ -447,12 +471,20 @@ export function MessageInput({
             // Skip failed images
           }
         }
+        if (generation !== attachmentGeneration.current) {
+          newImages.forEach((image) => URL.revokeObjectURL(image.preview));
+          return;
+        }
         setPendingImages((prev) => [...prev, ...newImages]);
       }
 
       // Upload regular files to workspace
       if (regularFiles.length > 0) {
-        const ok = await uploadFiles(groupJid, regularFiles);
+        const ok = await uploadComposerFiles(
+          groupJid,
+          regularFiles,
+          generation,
+        );
         if (ok) {
           const newPending = regularFiles.map((f) => ({
             label: f.webkitRelativePath || f.name,
@@ -460,8 +492,6 @@ export function MessageInput({
           setPendingFiles((prev) => [...prev, ...newPending]);
         }
       }
-
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -469,6 +499,8 @@ export function MessageInput({
     const fileList = e.target.files;
     if (fileList && fileList.length > 0) {
       const files = Array.from(fileList);
+      const generation = attachmentGeneration.current;
+      e.target.value = '';
       setShowActions(false);
 
       const newImages: PendingImage[] = [];
@@ -487,9 +519,11 @@ export function MessageInput({
           }
         }
       }
-      setPendingImages((prev) => [...prev, ...newImages]);
-
-      if (imageInputRef.current) imageInputRef.current.value = '';
+      if (generation === attachmentGeneration.current) {
+        setPendingImages((prev) => [...prev, ...newImages]);
+      } else {
+        newImages.forEach((image) => URL.revokeObjectURL(image.preview));
+      }
     }
   };
 
@@ -526,6 +560,7 @@ export function MessageInput({
     }
 
     if (imageItems.length > 0) {
+      const generation = attachmentGeneration.current;
       e.preventDefault();
       const newImages: PendingImage[] = [];
 
@@ -546,7 +581,11 @@ export function MessageInput({
         }
       }
 
-      setPendingImages((prev) => [...prev, ...newImages]);
+      if (generation === attachmentGeneration.current) {
+        setPendingImages((prev) => [...prev, ...newImages]);
+      } else {
+        newImages.forEach((image) => URL.revokeObjectURL(image.preview));
+      }
     }
   };
 
@@ -635,6 +674,7 @@ export function MessageInput({
 
       // Capture groupJid at drop time to prevent stale-chat attachment
       const targetGroupJid = groupJid;
+      const generation = attachmentGeneration.current;
 
       // Collect files, expanding directories via webkitGetAsEntry.
       // 同步提取所有 item 的 entry/file，避免 drop 事件结束后 DataTransferItemList
@@ -663,8 +703,9 @@ export function MessageInput({
             );
             allFiles.push(...dirFiles);
           } catch (err) {
-            setSendError('读取文件夹失败');
-            setTimeout(() => setSendError(null), 4000);
+            if (generation === attachmentGeneration.current) {
+              setUploadError('读取文件夹失败，请重试');
+            }
             console.warn('读取文件夹失败:', err);
             return;
           }
@@ -673,13 +714,18 @@ export function MessageInput({
         }
       }
 
-      if (allFiles.length === 0) return;
+      if (generation !== attachmentGeneration.current || allFiles.length === 0)
+        return;
 
       // If a directory was dropped, upload ALL files to workspace (including images)
       // to match the button-based folder upload behavior.
       if (hasDirectory) {
-        const ok = await uploadFiles(targetGroupJid, allFiles);
-        if (ok && targetGroupJid === groupJidRef.current) {
+        const ok = await uploadComposerFiles(
+          targetGroupJid,
+          allFiles,
+          generation,
+        );
+        if (ok && generation === attachmentGeneration.current) {
           const newPending = allFiles.map((f) => ({
             label:
               (f as unknown as { webkitRelativePath?: string })
@@ -717,8 +763,8 @@ export function MessageInput({
             console.warn('跳过图片:', err instanceof Error ? err.message : err);
           }
         }
-        // Verify groupJid hasn't changed during async processing (use ref for live value)
-        if (targetGroupJid === groupJidRef.current) {
+        // Retain images only for the editor that started the read.
+        if (generation === attachmentGeneration.current) {
           setPendingImages((prev) => [...prev, ...newImages]);
         } else {
           // Conversation switched — revoke preview URLs to avoid memory leak
@@ -727,15 +773,20 @@ export function MessageInput({
       }
 
       // Upload non-image files to workspace (same as handleFileSelect)
+      if (generation !== attachmentGeneration.current) return;
       if (regularFiles.length > 0) {
-        const ok = await uploadFiles(targetGroupJid, regularFiles);
-        if (ok && targetGroupJid === groupJidRef.current) {
+        const ok = await uploadComposerFiles(
+          targetGroupJid,
+          regularFiles,
+          generation,
+        );
+        if (ok && generation === attachmentGeneration.current) {
           const newPending = regularFiles.map((f) => ({ label: f.name }));
           setPendingFiles((prev) => [...prev, ...newPending]);
         }
       }
     },
-    [groupJid, disabled, sending, uploading, uploadFiles],
+    [groupJid, disabled, sending, uploading, uploadComposerFiles],
   );
 
   const handleFolderSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -743,15 +794,16 @@ export function MessageInput({
     const fileList = e.target.files;
     if (fileList && fileList.length > 0) {
       const files = Array.from(fileList);
+      const generation = attachmentGeneration.current;
+      e.target.value = '';
       setShowActions(false);
-      const ok = await uploadFiles(groupJid, files);
+      const ok = await uploadComposerFiles(groupJid, files, generation);
       if (ok) {
         const newPending = files.map((f) => ({
           label: f.webkitRelativePath || f.name,
         }));
         setPendingFiles((prev) => [...prev, ...newPending]);
       }
-      if (folderInputRef.current) folderInputRef.current.value = '';
     }
   };
 
@@ -791,7 +843,7 @@ export function MessageInput({
 
   return (
     <div
-      className="pt-1 pb-3 bg-surface dark:bg-background max-lg:bg-background/60 max-lg:backdrop-blur-xl max-lg:saturate-[1.8] max-lg:border-t max-lg:border-border/40 relative"
+      className="chat-message-composer relative"
       data-message-input
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -807,12 +859,7 @@ export function MessageInput({
           </div>
         </div>
       )}
-      {/* lg:pl-[60px] = avatar w-8 (32px) + gap-3 (12px) + visual balance (16px), aligns input left edge with message card content */}
-      <div
-        className={
-          isCompact ? 'mx-auto px-4' : 'max-w-4xl mx-auto px-4 lg:pl-[60px]'
-        }
-      >
+      <div className="chat-composer-frame">
         {/* Upload progress bar */}
         {uploading && uploadProgress && (
           <div
@@ -993,8 +1040,8 @@ export function MessageInput({
           data-input-surface
           className={
             isCompact
-              ? 'bg-surface border border-border rounded-lg'
-              : 'bg-surface rounded-2xl border border-border shadow-sm'
+              ? 'chat-composer-surface chat-composer-surface-compact'
+              : 'chat-composer-surface'
           }
         >
           {/* Send error banner */}
@@ -1003,6 +1050,15 @@ export function MessageInput({
               className={`px-4 py-2 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-medium border-b border-red-100 dark:border-red-800 flex items-center gap-2 ${isCompact ? 'rounded-t-lg' : 'rounded-t-2xl'}`}
             >
               <span>{sendError}</span>
+            </div>
+          )}
+
+          {uploadError && (
+            <div
+              role="alert"
+              className="px-4 py-2 text-xs text-red-600 dark:text-red-400"
+            >
+              {uploadError}
             </div>
           )}
 
@@ -1016,7 +1072,7 @@ export function MessageInput({
                 </span>
                 <button
                   onClick={clearPendingImages}
-                  className="ml-auto text-[11px] text-muted-foreground hover:text-foreground/70 cursor-pointer"
+                  className="ml-auto min-h-11 min-w-11 text-[11px] text-muted-foreground hover:text-foreground/70 cursor-pointer"
                 >
                   清空
                 </button>
@@ -1031,10 +1087,16 @@ export function MessageInput({
                     />
                     <button
                       onClick={() => removePendingImage(i)}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-foreground/90"
-                      aria-label="移除图片"
+                      type="button"
+                      className="absolute -top-3 -right-3 flex size-11 items-center justify-center rounded-full cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                      aria-label={`移除图片：${img.name}`}
                     >
-                      <X className="w-3 h-3" />
+                      <span
+                        className="flex size-5 items-center justify-center rounded-full bg-foreground/70 text-background"
+                        aria-hidden="true"
+                      >
+                        <X className="size-3" />
+                      </span>
                     </button>
                   </div>
                 ))}
@@ -1052,7 +1114,7 @@ export function MessageInput({
                 </span>
                 <button
                   onClick={clearPendingFiles}
-                  className="ml-auto text-[11px] text-muted-foreground hover:text-foreground/70 cursor-pointer"
+                  className="ml-auto min-h-11 min-w-11 text-[11px] text-muted-foreground hover:text-foreground/70 cursor-pointer"
                 >
                   清空
                 </button>
@@ -1066,7 +1128,7 @@ export function MessageInput({
                     <span className="truncate">{file.label}</span>
                     <button
                       onClick={() => removePendingFile(i)}
-                      className="flex-shrink-0 hover:text-primary cursor-pointer p-1 min-w-[28px] min-h-[28px] flex items-center justify-center"
+                      className="flex-shrink-0 hover:text-primary cursor-pointer p-1 min-w-11 min-h-11 flex items-center justify-center"
                       aria-label="移除文件"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1079,10 +1141,10 @@ export function MessageInput({
 
           {/* Action row — shown when attach is toggled */}
           {showActions && groupJid && (
-            <div className="flex items-center gap-2 px-3 pt-2.5 pb-1.5 border-b border-border">
+            <div className="flex flex-wrap items-center gap-2 px-3 pt-2.5 pb-1.5 border-b border-border">
               <button
                 onClick={() => imageInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/40 rounded-lg transition-colors cursor-pointer"
+                className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/40 rounded-lg transition-colors cursor-pointer"
               >
                 <ImageIcon className="w-3.5 h-3.5" />
                 添加图片
@@ -1090,7 +1152,7 @@ export function MessageInput({
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-brand-50 hover:bg-brand-100 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-brand-50 hover:bg-brand-100 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
               >
                 <FileUp className="w-3.5 h-3.5" />
                 上传文件
@@ -1098,7 +1160,7 @@ export function MessageInput({
               <button
                 onClick={() => folderInputRef.current?.click()}
                 disabled={uploading}
-                className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground/70 bg-muted hover:bg-muted/80 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                className="hidden lg:flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground/70 bg-muted hover:bg-muted/80 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
               >
                 <FolderUp className="w-3.5 h-3.5" />
                 上传文件夹
@@ -1107,13 +1169,59 @@ export function MessageInput({
           )}
 
           {/* Textarea */}
-          <div className="px-4 pt-3 pb-1">
+          {restoredDraft && !pendingSubmission && (
+            <div
+              role="status"
+              className="px-4 pt-2 text-xs text-muted-foreground"
+            >
+              已恢复本地草稿，请核对是否已发送。{' '}
+              <button
+                type="button"
+                className="min-h-11 underline"
+                onClick={acknowledgeRestored}
+              >
+                已核对
+              </button>
+            </div>
+          )}
+          {pendingSubmission && (
+            <div
+              role="status"
+              className="px-4 pt-2 text-xs text-muted-foreground"
+            >
+              此前提交可能已发送，请先核对；不会自动重发。{' '}
+              {pendingNeedsReview && (
+                <button
+                  type="button"
+                  className="min-h-11 underline"
+                  onClick={allowRetry}
+                >
+                  核对后继续重试
+                </button>
+              )}{' '}
+              <button
+                type="button"
+                className="min-h-11 underline"
+                onClick={discardPending}
+              >
+                清除待核对草稿
+              </button>
+            </div>
+          )}
+          {!storageAvailable && (
+            <p
+              role="status"
+              className="px-4 pt-2 text-xs text-muted-foreground"
+            >
+              草稿无法可靠保存，已发送的旧草稿可能重新出现；请核对后再发送。
+            </p>
+          )}
+          <div className="chat-composer-textarea-wrap">
             <textarea
               ref={textareaRef}
               value={content}
               onChange={(e) => {
                 setContent(e.target.value);
-                debouncedSaveDraft(e.target.value);
               }}
               onKeyDown={handleKeyDown}
               onCompositionStart={() => {
@@ -1126,16 +1234,16 @@ export function MessageInput({
               onPaste={handlePaste}
               placeholder="输入消息..."
               disabled={disabled}
-              className="w-full text-base leading-6 resize-none focus:outline-none placeholder:text-muted-foreground disabled:opacity-50 disabled:cursor-not-allowed bg-transparent"
+              className="chat-composer-textarea disabled:opacity-50 disabled:cursor-not-allowed"
               rows={1}
-              style={{ minHeight: '28px', maxHeight: '144px' }}
+              style={{ minHeight: '44px', maxHeight: '140px' }}
             />
           </div>
 
           {/* Bottom action bar */}
-          <div className="flex items-center px-2 pb-2.5">
+          <div className="chat-composer-toolbar">
             {/* Left: action icons */}
-            <div className="flex items-center gap-0.5">
+            <div className="chat-composer-tools">
               {groupJid && (
                 <button
                   type="button"
@@ -1148,6 +1256,7 @@ export function MessageInput({
                   } ${uploading ? 'opacity-40 pointer-events-none' : ''}`}
                   title="添加文件"
                   aria-label="添加文件"
+                  aria-expanded={showActions}
                 >
                   <Plus className="w-5 h-5" />
                 </button>
@@ -1199,7 +1308,7 @@ export function MessageInput({
               }
               title={showStop ? '停止当前运行' : '发送消息'}
               aria-label={showStop ? '停止当前运行' : '发送消息'}
-              className={`size-11 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+              className={`chat-composer-submit rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
                 showStop && !disabled && !stopping
                   ? 'bg-foreground text-background hover:bg-foreground/90'
                   : canSend && !disabled && !sending

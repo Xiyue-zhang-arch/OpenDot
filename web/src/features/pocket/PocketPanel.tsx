@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Smartphone } from 'lucide-react';
 import { DurableQueue } from './DurableQueue';
+import { ComputerReadSheet } from './ComputerReadSheet';
+import { isPrivateComputerSession } from './session-eligibility';
 import { useDurableControl } from './useDurableControl';
 import { SessionMcpTools } from './SessionMcpTools';
 import {
@@ -12,6 +14,9 @@ import {
   SheetTitle,
 } from '../../components/ui/sheet';
 import { wsManager } from '../../api/ws';
+import { useConnectionStatus } from '../../hooks/useConnectionStatus';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { SHELL_DESKTOP_MEDIA_QUERY } from '../rakazo-shell/layout';
 import { useAuthStore } from '../../stores/auth';
 import {
   useChatStore,
@@ -68,8 +73,82 @@ export function PocketTrigger() {
   );
 }
 
+/** Settings entry for server connection status and cross-device continuity on mobile/settings. */
+export function PocketStatusEntry({
+  variant = 'section',
+  onBeforeOpen,
+}: {
+  variant?: 'drawer' | 'section';
+  onBeforeOpen?: () => void;
+}) {
+  const status = useConnectionStatus();
+  const connected = status === 'connected';
+
+  const handleOpen = () => {
+    if (onBeforeOpen) {
+      onBeforeOpen();
+      requestAnimationFrame(() =>
+        window.dispatchEvent(new Event('opendot:open-pocket')),
+      );
+      return;
+    }
+    window.dispatchEvent(new Event('opendot:open-pocket'));
+  };
+
+  const statusBadge = (textSize: string) => (
+    <div
+      className={`flex items-center gap-2 ${textSize} text-muted-foreground`}
+      role="status"
+    >
+      <span
+        aria-hidden="true"
+        className={`size-2 shrink-0 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-500'}`}
+      />
+      <span>
+        {connected ? '已连接服务端' : '连接已断开，服务端任务不会因此停止'}
+      </span>
+    </div>
+  );
+
+  if (variant === 'drawer') {
+    return (
+      <div className="mb-4 rounded-xl border border-border bg-muted/30 p-3">
+        {statusBadge('text-xs')}
+        <button
+          type="button"
+          onClick={handleOpen}
+          className="mt-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Smartphone size={16} aria-hidden="true" />
+            跨设备接续
+          </span>
+          <span className="text-xs font-normal text-muted-foreground">
+            打开
+          </span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      {statusBadge('text-sm')}
+      <button
+        type="button"
+        onClick={handleOpen}
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <Smartphone size={16} aria-hidden="true" />
+        跨设备接续
+      </button>
+    </div>
+  );
+}
+
 /** Pi Pocket-style client controls over OpenDot's existing authorized APIs. */
 export function PocketPanel() {
+  const isDesktopShell = useMediaQuery(SHELL_DESKTOP_MEDIA_QUERY);
   const route = useLocation();
   const owner = useAuthStore((s) => s.user?.id);
   const jid = useChatStore((s) => s.currentGroup);
@@ -128,6 +207,7 @@ export function PocketPanel() {
   const routeRef = useRef(route);
   routeRef.current = route;
   const [open, setOpen] = useState(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [connected, setConnected] = useState(wsManager.isConnected());
   const [remote, setRemote] = useState(savedOrigin);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -143,6 +223,10 @@ export function PocketPanel() {
 
   useEffect(() => {
     const show = () => {
+      returnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       setNotifications(notificationsEnabled());
       setOpen(true);
     };
@@ -296,35 +380,8 @@ export function PocketPanel() {
 
   return (
     <>
-      {!(
-        /^\/chat(?:\/|$)/.test(route.pathname) ||
-        /^\/bot-groups\/.+/.test(route.pathname)
-      ) && (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 border-b px-3 py-1">
-          <span className="text-xs text-muted-foreground" role="status">
-            {connected ? '已连接服务端' : '连接已断开，服务端任务不会因此停止'}
-          </span>
-          <button
-            type="button"
-            className="inline-flex min-h-11 items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => {
-              setNotifications(notificationsEnabled());
-              setOpen(true);
-            }}
-          >
-            <Smartphone size={16} aria-hidden="true" />
-            跨设备接续
-          </button>
-          {agentId &&
-            agents.find((agent) => agent.id === agentId)?.runtime_kind ===
-              'pi-durable' && (
-              <span className="text-xs text-muted-foreground">
-                持久执行 · 费用尚未计价
-              </span>
-            )}
-        </div>
-      )}
-      {!connected &&
+      {!isDesktopShell &&
+        !connected &&
         (/^\/chat(?:\/|$)/.test(route.pathname) ||
           /^\/bot-groups\/.+/.test(route.pathname)) && (
           <p
@@ -376,8 +433,17 @@ export function PocketPanel() {
         <SheetContent
           side="bottom"
           className="mx-auto max-h-[90dvh] max-w-2xl overflow-y-auto rounded-t-2xl pb-8"
+          onCloseAutoFocus={(event) => {
+            const target = returnFocusRef.current;
+            returnFocusRef.current = null;
+            if (!target?.isConnected) return;
+            event.preventDefault();
+            requestAnimationFrame(() => {
+              if (target.isConnected) target.focus({ preventScroll: true });
+            });
+          }}
         >
-          <SheetHeader>
+          <SheetHeader className="pr-14">
             <SheetTitle>跨设备接续</SheetTitle>
             <SheetDescription>
               手机与电脑操作同一份服务端会话。关闭此面板不会停止任务。
@@ -433,6 +499,18 @@ export function PocketPanel() {
                 链接不含登录凭证，不会授予他人访问或执行权限。
               </p>
             </section>
+            {knownTarget &&
+              jid &&
+              agentId &&
+              isPrivateComputerSession(
+                agents.find((agent) => agent.id === agentId),
+              ) && (
+                <ComputerReadSheet
+                  key={draftKey}
+                  jid={jid}
+                  sessionId={agentId}
+                />
+              )}
             {knownTarget && (
               <section className="space-y-2" aria-label="触屏追加指令">
                 <label htmlFor="pocket-follow-up" className="block font-medium">

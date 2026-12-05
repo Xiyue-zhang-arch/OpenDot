@@ -512,6 +512,8 @@ export interface ScheduledTask {
   prompt: string;
   schedule_type: 'cron' | 'interval' | 'once';
   schedule_value: string;
+  /** Null preserves the deployment-wide timezone for legacy tasks. */
+  schedule_timezone?: string | null;
   context_mode: 'group' | 'isolated';
   execution_type: 'agent' | 'script';
   script_command: string | null;
@@ -590,6 +592,7 @@ export interface TaskRunDefinitionSnapshot {
   execution_mode: 'host' | 'container' | null;
   script_command: string | null;
   notify_channels: string[] | null;
+  schedule_timezone?: string;
   personal_goal?: PersonalGoalExecutionSnapshot;
 }
 
@@ -895,6 +898,7 @@ export type WsMessageOut =
       lastSeq: number;
       eventId: string;
     }
+  | { type: 'collaboration_update'; rootSessionId: string; revision: number }
   | {
       type: 'durable_session_update';
       chatJid: string;
@@ -910,6 +914,7 @@ export type WsMessageOut =
         toolStatus: string | null;
         retrying: boolean;
         pendingApprovals: number;
+        queueDigest?: string;
       };
     }
   | {

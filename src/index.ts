@@ -1,4 +1,6 @@
+import { isRoutineTask } from './personal-agent/routines/routine-confirm-store.js';
 import './load-env.js'; // 必须最先执行：加载 .env 到 process.env，供后续模块（config/web 等）读取
+import { archiveExpiredDefaultHelpers } from './personal-agent/collaboration/ui-projection.js';
 import { piMcpEnabled } from './personal-agent/device-node-settings.js';
 import { mainComputerSession } from './personal-agent/main-computer-session.js';
 import {
@@ -7,6 +9,15 @@ import {
   userCapabilityLockKey,
 } from './capability-lock.js';
 import { startBotHandoffService } from './bot-groups/handoff-service.js';
+import {
+  getGroupChannelBridgeService,
+  startGroupChannelBridgeService,
+} from './bot-groups/channel-bridge-service.js';
+import { prepareGroupChat } from './bot-groups/chat-setup.js';
+import { postBotGroupMessage } from './bot-groups/store.js';
+import { notifyBotGroupUpdate } from './bot-groups/events.js';
+import { stopDiscussion } from './bot-groups/discussion-store.js';
+import { selectNewProductRuntime } from './personal-agent/product-model.js';
 import {
   startProductRuntimeService,
   getProductRuntimeService,
@@ -49,7 +60,6 @@ import {
   DATA_DIR,
   GROUPS_DIR,
   STORE_DIR,
-  MAIN_GROUP_FOLDER,
   CONVERSATION_AGENT_ARCHIVE_DAYS,
   POLL_INTERVAL,
   TIMEZONE,
@@ -132,7 +142,6 @@ import {
   createTask,
   deleteExpiredSessions,
   getExpiredSessionIds,
-  deleteTask,
   ensureChatExists,
   ensureUserHomeGroup,
   getAllChats,
@@ -159,13 +168,10 @@ import {
   getTaskById,
   getTaskRunById,
   getActiveTaskRunForTask,
-  getTaskRunsForTask,
   finalizeDeliveredGroupTaskRun,
   recordGroupWorkspaceProjectionFailureAndFinalize,
   recordTaskRunNotificationReceipt,
   finalizeTaskRunNotificationIfPending,
-  type TaskRunAtomicNotificationPayload,
-  type TaskRunNotificationPayload,
   type TaskRunNotificationReceipt,
   getUserHomeGroup,
   forceActiveAdminRuntimesToHost,
@@ -192,6 +198,7 @@ import {
   restoreTaskWithRevision,
   createAgent,
   getAgent,
+  getWorkspaceAgentProfileId,
   updateAgentStatus,
   updateAgentLastImJid,
   updateAgentInfo,
@@ -312,7 +319,6 @@ import { resolveStickyChannelOwner } from './channel-session-owner.js';
 import { migrateLegacyWhatsAppAuthDir } from './whatsapp.js';
 import {
   getChannelType,
-  extractChatId,
   type StreamingSession,
   type ChannelMessageDeliveryOptions,
 } from './im-channel.js';
@@ -426,7 +432,6 @@ import {
 import {
   loadChannelAccountSecret,
   saveChannelAccountSecret,
-  type ChannelAccountSecret,
 } from './channel-account-secrets.js';
 import {
   ensureLegacyDefaultChannelAccount,
@@ -458,7 +463,6 @@ import {
   saveFeishuOwnerOpenId,
   saveUserTelegramConfig,
   saveUserWeChatConfig,
-  updateAllSessionCredentials,
 } from './runtime-config.js';
 import {
   MAX_TASK_PROMPT_LENGTH,
@@ -513,7 +517,6 @@ import {
 } from './billing.js';
 import { recordUsageEvent } from './usage-service.js';
 import {
-  AgentStatus,
   AgentProfile,
   ChannelMessageMeta,
   ChannelTurnContext,
@@ -548,6 +551,16 @@ import {
   isUnknownFeishuSenderAllowed,
 } from './im-audience-policy.js';
 import { logger } from './logger.js';
+import {
+  collectSmartHomeEvents,
+  getSmartHomeDeviceState,
+  getSmartHomeGrant,
+  listSmartHomeDevices,
+  listSmartHomeEvents,
+  resolveSmartHomeDevices,
+  runSmartHomeScene,
+  setSmartHomeDeviceState,
+} from './smart-home/service.js';
 import { resolveTaskOwner } from './task-utils.js';
 import { checkOwnerActive } from './owner-gate.js';
 import {
@@ -2848,7 +2861,9 @@ async function sendImWithRetry(
             deliveryOptions?.presentation,
             outboxMetadata,
           ),
-          send: () => imManager.sendMessage(imJid, text, [], deliveryOptions),
+          send: async () => {
+            await imManager.sendMessage(imJid, text, [], deliveryOptions);
+          },
         },
       );
       ok = delivered === true;
@@ -2889,9 +2904,14 @@ async function sendImWithRetry(
       if (delivered !== true) ok = false;
     }
   } else {
-    ok = await retryImOperation('send_message', imJid, () =>
-      imManager.sendMessage(imJid, text, localImagePaths, deliveryOptions),
-    );
+    ok = await retryImOperation('send_message', imJid, async () => {
+      await imManager.sendMessage(
+        imJid,
+        text,
+        localImagePaths,
+        deliveryOptions,
+      );
+    });
   }
   if (ok) {
     imSendFailCounts.delete(imJid);
@@ -3372,16 +3392,6 @@ async function settleAndRecordTaskIpcDeliveries(
     );
   }
   return { accepted: true, receipt: outcome.receipt };
-}
-
-/** Fire-and-forget wrapper for sendImWithRetry (used in non-await contexts). */
-function sendImWithFailTracking(
-  imJid: string,
-  text: string,
-  localImagePaths: string[],
-  outbox?: ChannelOutboxDeliveryRef,
-): void {
-  sendImWithRetry(imJid, text, localImagePaths, outbox).catch(() => {});
 }
 
 export function isCursorAfter(
@@ -9422,6 +9432,29 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       deleteRouterState(`oom_exits:${effectiveGroup.folder}`);
     }
 
+    const nonRetryableProviderError =
+      /No API key found|API key.*(?:not found|missing)|invalid api key|authentication failed|unauthorized/i.test(
+        errorDetail,
+      );
+    if (nonRetryableProviderError) {
+      const message =
+        '模型 Provider 未配置或凭据无效。请在“设置 → 模型配置”中配置 API Key 后重新发送。';
+      sendSystemMessage(chatJid, 'agent_error', message);
+      broadcastStreamEvent(chatJid, {
+        eventType: 'status',
+        statusText: 'idle',
+        turnId: lastProcessed.id,
+        sessionId: activeSessionId,
+      });
+      commitCursor();
+      await clearProcessingIndicatorForInput(ipcReplyTurnTracker.inputTurnId);
+      logger.error(
+        { group: group.name, error: errorDetail },
+        'Non-retryable model provider configuration error',
+      );
+      return true;
+    }
+
     // 还会重试的中间轮次不向用户广播 agent_error：每轮一条错误消息叠加每轮
     // 一张中断卡就是「消息洪流」。最终失败由 onMaxRetriesExceeded 的
     // agent_max_retries 系统消息统一告知。
@@ -12012,6 +12045,7 @@ async function processTaskIpc(
           payload,
         );
       try {
+        const smartData = data as unknown as Record<string, unknown>;
         if (
           !data.requestId ||
           !SAFE_REQUEST_ID_RE.test(data.requestId) ||
@@ -12091,6 +12125,7 @@ async function processTaskIpc(
       const finish = (payload: Record<string, unknown>) =>
         writeTaskResult(tasksDir, 'external_mcp', data.requestId, payload);
       try {
+        const smartData = data as unknown as Record<string, unknown>;
         if (
           !data.requestId ||
           !SAFE_REQUEST_ID_RE.test(data.requestId) ||
@@ -12375,6 +12410,141 @@ async function processTaskIpc(
           },
           'Miniclaw Owner Profile IPC request failed',
         );
+      }
+      break;
+    }
+
+    case 'smart_home': {
+      const finish = (payload: Record<string, unknown>): void =>
+        writeTaskResult(tasksDir, 'smart_home', data.requestId, payload);
+      try {
+        const smartData = data as unknown as Record<string, unknown>;
+        if (
+          !data.requestId ||
+          !SAFE_REQUEST_ID_RE.test(data.requestId) ||
+          !data.inputTurnId ||
+          !data.runnerInstanceId
+        )
+          throw new Error('Smart home request unavailable');
+        const ownerId = sourceGroupEntry?.created_by;
+        const actor = ownerId ? getUserById(ownerId) : undefined;
+        if (!ownerId || !actor || actor.status !== 'active')
+          throw new Error('Smart home owner unavailable');
+        const capabilityScope = {
+          groupFolder: sourceGroup,
+          agentId: ipcAgentId ?? null,
+          taskRunId: ipcTaskId ?? null,
+        };
+        if (
+          !verifyWorkspaceMemoryCapability(
+            capabilityScope,
+            data as Record<string, unknown>,
+            data.mutationSignature,
+            true,
+          )
+        )
+          throw new Error('Smart home runner authentication unavailable');
+        const siblingJids = getJidsByFolder(sourceGroup);
+        const workspaceJid =
+          siblingJids.find((jid) => jid.startsWith('web:')) ?? siblingJids[0];
+        if (!workspaceJid) throw new Error('Smart home workspace unavailable');
+        const agentProfileId = getWorkspaceAgentProfileId(sourceGroup) ?? '';
+        const grant = getSmartHomeGrant(ownerId, workspaceJid, agentProfileId);
+        if (!grant) throw new Error('Smart home workspace grant is required');
+
+        let result: Record<string, unknown>;
+        switch (smartData.operation) {
+          case 'list_devices':
+            result = {
+              devices: listSmartHomeDevices(ownerId, {
+                room:
+                  typeof smartData.room === 'string'
+                    ? smartData.room
+                    : undefined,
+                type:
+                  typeof smartData.type === 'string'
+                    ? smartData.type
+                    : undefined,
+                query:
+                  typeof smartData.query === 'string'
+                    ? smartData.query
+                    : undefined,
+              }),
+            };
+            break;
+          case 'resolve_device':
+            result = {
+              devices: resolveSmartHomeDevices(
+                ownerId,
+                typeof smartData.query === 'string' ? smartData.query : '',
+                {
+                  room:
+                    typeof smartData.room === 'string'
+                      ? smartData.room
+                      : undefined,
+                  type:
+                    typeof smartData.type === 'string'
+                      ? smartData.type
+                      : undefined,
+                },
+              ),
+            };
+            break;
+          case 'get_state':
+            result = {
+              device: await getSmartHomeDeviceState(
+                ownerId,
+                String(smartData.deviceId ?? ''),
+              ),
+            };
+            break;
+          case 'set_state':
+            result = await setSmartHomeDeviceState({
+              ownerUserId: ownerId,
+              workspaceJid,
+              agentProfileId,
+              deviceId: String(smartData.deviceId ?? ''),
+              capability: String(smartData.capability ?? ''),
+              value: smartData.value,
+              requestId:
+                typeof smartData.commandRequestId === 'string'
+                  ? smartData.commandRequestId
+                  : data.requestId,
+            });
+            break;
+          case 'run_scene':
+            result = await runSmartHomeScene({
+              ownerUserId: ownerId,
+              workspaceJid,
+              agentProfileId,
+              sceneId: String(smartData.sceneId ?? ''),
+              requestId:
+                typeof smartData.commandRequestId === 'string'
+                  ? smartData.commandRequestId
+                  : undefined,
+            });
+            break;
+          case 'get_events': {
+            const requestedLimit = Number(smartData.limit ?? 20);
+            const limit = Number.isFinite(requestedLimit)
+              ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100)
+              : 20;
+            await collectSmartHomeEvents(ownerId);
+            result = { events: listSmartHomeEvents(ownerId, limit) };
+            break;
+          }
+          default:
+            throw new Error('Unknown smart home operation');
+        }
+        finish({ success: true, ...result });
+      } catch (error) {
+        finish({
+          success: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Smart home request failed',
+        });
       }
       break;
     }
@@ -13024,12 +13194,29 @@ async function processTaskIpc(
             });
             break;
           }
+          if (
+            task.status === 'paused' &&
+            task.next_run &&
+            isRoutineTask(task.id) &&
+            (!Number.isFinite(Date.parse(task.next_run)) ||
+              Date.parse(task.next_run) <= Date.now())
+          ) {
+            writeTaskResult(tasksDir, 'resume_task', data.requestId, {
+              success: false,
+              code: 'ROUTINE_SCHEDULE_EXPIRED',
+              error:
+                'The Routine schedule expired while paused; update its schedule before resuming.',
+            });
+            break;
+          }
           const patch: Parameters<typeof updateTask>[1] = { status: 'active' };
           if (task.schedule_type === 'once' || task.next_run == null) {
             try {
               patch.next_run = computeNextRunForTaskResume(
                 task.schedule_type,
                 task.schedule_value,
+                Date.now(),
+                task.schedule_timezone ?? undefined,
               );
             } catch (err) {
               writeTaskResult(tasksDir, 'resume_task', data.requestId, {
@@ -13288,7 +13475,11 @@ async function processTaskIpc(
           | 'once';
         const newValue = data.schedule_value ?? task.schedule_value;
         try {
-          updatedNextRun = computeNextRunForSchedule(newType, newValue);
+          updatedNextRun = computeNextRunForSchedule(
+            newType,
+            newValue,
+            task.schedule_timezone ?? undefined,
+          );
         } catch (err) {
           failUpdate(
             `Invalid schedule: ${err instanceof Error ? err.message : String(err)}`,
@@ -20002,6 +20193,12 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
     onAgentMessage: buildOnAgentMessage(),
     onNativeContextDetected: buildOnNativeContextDetected(),
     onBotRemovedFromGroup: buildOnBotRemovedFromGroup(),
+    onInboundTask: (input: import('./wechat.js').WeChatInboundTask) =>
+      getGroupChannelBridgeService()?.handleInbound(
+        account.owner_user_id,
+        account.id,
+        input,
+      ) ?? Promise.resolve(false),
   };
 
   try {
@@ -20619,6 +20816,37 @@ async function main(): Promise<void> {
   }
   const productRuntime = startProductRuntimeService();
   const botHandoffs = startBotHandoffService(productRuntime);
+  const groupChannelBridge = startGroupChannelBridgeService({
+    submit: (actor, groupId, requestId, content) => {
+      const receipt = postBotGroupMessage(
+        actor,
+        groupId,
+        requestId,
+        { content, mentions: [], dispatch: true },
+        (profiles) =>
+          prepareGroupChat(actor, groupId, profiles, (jid, kind) =>
+            selectNewProductRuntime(jid, kind, '', {
+              allowContainerWorkspace: true,
+            }),
+          ),
+      );
+      notifyBotGroupUpdate(receipt);
+      return receipt;
+    },
+    kick: (groupId) => {
+      botHandoffs.kickGroup(groupId);
+      botHandoffs.discussions.kickGroup(groupId);
+    },
+    send: (jid, text) => imManager.sendMessage(jid, text),
+    canSend: (jid) => imManager.canSendWeChatMessage(jid),
+    resumeApproval: (sessionId, ownerId, approvalId) =>
+      productRuntime.resumeApproval(sessionId, ownerId, approvalId),
+    stop: async (ownerId, groupId, runId, requestId) => {
+      const receipt = stopDiscussion(ownerId, groupId, runId, requestId);
+      notifyBotGroupUpdate(receipt);
+      await botHandoffs.discussions.stop(groupId, runId);
+    },
+  });
 
   // Plugin catalog scan: one shot 5s after startup + every 1h thereafter.
   // Disabled when SystemSettings.pluginAutoScan = false; admin can still
@@ -20710,7 +20938,10 @@ async function main(): Promise<void> {
     // Keep IM transports connected through this phase: active runs may still
     // need the authenticated Feishu client to finalize their current card.
     await Promise.allSettled([
-      botHandoffs.close().then(() => productRuntime.close()),
+      groupChannelBridge
+        .close()
+        .then(() => botHandoffs.close())
+        .then(() => productRuntime.close()),
       shutdownWebServer().catch((err) =>
         logger.warn({ err }, 'Error shutting down web server'),
       ),
@@ -21414,11 +21645,21 @@ async function main(): Promise<void> {
             Date.now() - CONVERSATION_AGENT_ARCHIVE_DAYS * 24 * 60 * 60 * 1000,
           ).toISOString(),
         );
+        const archivedHelpers = archiveExpiredDefaultHelpers(
+          new Date(
+            Date.now() - CONVERSATION_AGENT_ARCHIVE_DAYS * 24 * 60 * 60 * 1000,
+          ).toISOString(),
+        );
         const cleaned = deleteCompletedAgents(tenMinutesAgo);
         const prunedCursors = pruneCursorState();
-        if (cleaned > 0 || archived > 0 || prunedCursors > 0) {
+        if (
+          cleaned > 0 ||
+          archived > 0 ||
+          archivedHelpers > 0 ||
+          prunedCursors > 0
+        ) {
           logger.info(
-            { cleaned, archived, prunedCursors },
+            { cleaned, archived, archivedHelpers, prunedCursors },
             'Periodic cleanup: removed completed agents',
           );
         }

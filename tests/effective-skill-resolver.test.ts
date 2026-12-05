@@ -124,12 +124,44 @@ describe('EffectiveSkillResolver', () => {
 
     expect(result.quarantined).toEqual(['ghost']);
     expect(fs.existsSync(path.join(session, 'skills', 'ghost'))).toBe(false);
-    expect(fs.readlinkSync(path.join(session, 'skills', 'selected'))).toBe(
-      selected,
+    expect(fs.realpathSync(path.join(session, 'skills', 'selected'))).toBe(
+      fs.realpathSync(selected),
     );
     expect(
       fs.existsSync(path.join(result.quarantineDir!, 'ghost', 'SKILL.md')),
     ).toBe(true);
+  });
+
+  test('refreshing and disabling a Skill preserves its source files', () => {
+    const selected = skill('host', 'selected');
+    const script = path.join(selected, 'scripts', 'run.js');
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(script, 'export const result = 1;\n');
+    const session = path.join(root, 'session-refresh', '.claude');
+    const layers = [{ source: 'host' as const, root: path.dirname(selected) }];
+    const manifest = resolveEffectiveSkills({ layers });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = reconcileSessionSkills(session, manifest, {
+        materializeLinks: true,
+      });
+      expect(result.quarantined).toEqual([]);
+      expect(
+        fs.readFileSync(
+          path.join(session, 'skills', 'selected', 'scripts', 'run.js'),
+          'utf8',
+        ),
+      ).toBe('export const result = 1;\n');
+    }
+
+    reconcileSessionSkills(
+      session,
+      resolveEffectiveSkills({ layers, hostPolicy: { mode: 'disabled' } }),
+      { materializeLinks: true },
+    );
+    expect(fs.readdirSync(path.join(session, 'skills'))).toEqual([]);
+    expect(fs.readFileSync(script, 'utf8')).toBe('export const result = 1;\n');
+    expect(fs.existsSync(path.join(selected, 'SKILL.md'))).toBe(true);
   });
 
   test('plugin Skills use qualified ids and remain plugin-owned', () => {

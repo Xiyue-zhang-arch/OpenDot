@@ -1,3 +1,4 @@
+import { isCollaborationWorkspace } from './personal-agent/collaboration/ui-storage.js';
 import {
   getAgent,
   getChannelMount,
@@ -18,6 +19,7 @@ export function getGroupAllowedUserIds(chatJid: string): Set<string> | null {
     virtualSeparator === undefined
       ? chatJid
       : chatJid.slice(0, virtualSeparator);
+  if (isCollaborationWorkspace(baseChatJid)) return null;
   const group = getRegisteredGroup(baseChatJid);
   if (!group) return null;
 

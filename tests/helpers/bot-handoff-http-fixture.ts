@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BotGroupSnapshot } from '../../src/bot-groups/types.js';
 
@@ -19,7 +19,7 @@ export type ModelPlan =
   | { error: { status: number; code: string } }
   | { text: string; usage?: { input: number; output: number } }
   | {
-      tool: { name: string; arguments: Record<string, unknown> };
+      tool: { id?: string; name: string; arguments: Record<string, unknown> };
       usage?: { input: number; output: number };
     };
 export async function waitFor(
@@ -91,7 +91,7 @@ export async function botHandoffHttpFixture(
             tool_calls: [
               {
                 index: 0,
-                id: 'bounded-group-call',
+                id: plan.tool.id ?? 'bounded-group-call',
                 type: 'function',
                 function: {
                   name: plan.tool.name,
@@ -148,6 +148,40 @@ export async function botHandoffHttpFixture(
       });
       return;
     }
+    if (request.url?.endsWith('/messages') && 'text' in plan) {
+      const event = (type: string, value: object) =>
+        `event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        event('message_start', {
+          message: {
+            id: 'fixture',
+            type: 'message',
+            role: 'assistant',
+            content: [],
+            model: 'fixture-model',
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          },
+        }) +
+          event('content_block_start', {
+            index: 0,
+            content_block: { type: 'text', text: '' },
+          }) +
+          event('content_block_delta', {
+            index: 0,
+            delta: { type: 'text_delta', text: plan.text },
+          }) +
+          event('content_block_stop', { index: 0 }) +
+          event('message_delta', {
+            delta: { stop_reason: 'end_turn', stop_sequence: null },
+            usage: { output_tokens: 1 },
+          }) +
+          event('message_stop', {}),
+      );
+      return;
+    }
     answer(response, plan);
   });
   provider.listen(0, '127.0.0.1');
@@ -190,8 +224,12 @@ export async function botHandoffHttpFixture(
       process.execPath,
       [
         '--import',
-        path.join(repository, 'tests/helpers/announce-listening.mjs'),
-        ...(preload ? ['--import', preload] : []),
+        pathToFileURL(
+          path.join(repository, 'tests/helpers/announce-listening.mjs'),
+        ).href,
+        ...(preload
+          ? ['--import', pathToFileURL(path.resolve(preload)).href]
+          : []),
         path.join(repository, 'dist/index.js'),
       ],
       {
@@ -303,6 +341,7 @@ export async function botHandoffHttpFixture(
             listeningPorts: [...listeners],
             lastProbe,
             webStarted: log.includes('Web server started'),
+            startupLogTail: log.slice(-4000),
           },
         });
       throw error;
@@ -347,9 +386,9 @@ export async function botHandoffHttpFixture(
     fs.writeFileSync(path.join(root, 'config/default-groups.json'), '[]');
     for (const directory of ['web', 'container'])
       fs.symlinkSync(
-        path.join(repository, directory),
-        path.join(root, directory),
-        'dir',
+        path.resolve(repository, directory),
+        path.resolve(root, directory),
+        process.platform === 'win32' ? 'junction' : 'dir',
       );
     await start(preload);
     const password = `Bots9!${randomBytes(20).toString('hex')}`;

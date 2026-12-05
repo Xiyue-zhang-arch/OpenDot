@@ -26,6 +26,7 @@ import {
   type WeChatConnection,
   type WeChatConnectionConfig,
   type WeChatConnectionState,
+  type WeChatInboundTask,
 } from './wechat.js';
 import {
   createDingTalkConnection,
@@ -117,6 +118,8 @@ export interface IMChannelConnectOpts {
   } | null;
   /** 当 IM 消息被路由到 conversation agent 后调用，触发 agent 处理 */
   onAgentMessage?: (baseChatJid: string, agentId: string) => void;
+  /** Optional durable task consumer, currently used by the WeChat connector. */
+  onInboundTask?: (input: WeChatInboundTask) => Promise<boolean>;
   onFollowUpMessage?: (input: {
     targetJid: string;
     sourceJid: string;
@@ -168,6 +171,8 @@ export interface IMChannelConnectOpts {
 }
 
 export interface IMChannel {
+  /** Transport is ready for this exact recipient; never exposes credentials. */
+  canSendTo?(chatId: string): boolean;
   readonly channelType: string;
   connect(opts: IMChannelConnectOpts): Promise<boolean>;
   disconnect(): Promise<void>;
@@ -178,7 +183,7 @@ export interface IMChannel {
     text: string,
     localImagePaths?: string[],
     options?: ChannelMessageDeliveryOptions,
-  ): Promise<void>;
+  ): Promise<void | string>;
   /** Send file to chat (if supported) */
   sendFile?(chatId: string, filePath: string, fileName: string): Promise<void>;
   sendImage?(
@@ -801,6 +806,7 @@ export function createWeChatChannel(
           normalizeIncomingJid: opts.normalizeIncomingJid,
           isChatAuthorized: opts.isChatAuthorized,
           onPairAttempt: opts.onPairAttempt,
+          onInboundTask: opts.onInboundTask,
           onConnectionStateChange: opts.onWeChatConnectionStateChange,
           onUpdatesBuf,
         });
@@ -825,15 +831,19 @@ export function createWeChatChannel(
       }
     },
 
-    async sendMessage(chatId: string, text: string): Promise<void> {
+    async sendMessage(chatId: string, text: string): Promise<string> {
       if (!inner) {
         logger.warn(
           { chatId },
-          'WeChat channel not connected, skip sending message',
+          'WeChat channel not connected, cannot send message',
         );
-        return;
+        throw new Error('WeChat channel is not connected');
       }
-      await inner.sendMessage(chatId, text);
+      return inner.sendMessage(chatId, text);
+    },
+
+    canSendTo(chatId: string): boolean {
+      return inner?.hasReplyContext(chatId) ?? false;
     },
 
     async sendImage(

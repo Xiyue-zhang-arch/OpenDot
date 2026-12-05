@@ -511,7 +511,8 @@ test('v72 migration backs up Goal/runtime identities and does not auto-promote e
   db.closeDatabase();
   const raw = new Database(path.join(root, 'db/messages.db'));
   raw.exec(
-    DROP_V81_BOT_FIXTURE_SCHEMA +
+    'DROP TRIGGER IF EXISTS important_approval_pending;' +
+      DROP_V81_BOT_FIXTURE_SCHEMA +
       DROP_V80_BOT_FIXTURE_SCHEMA +
       "DROP TRIGGER product_cloud_root_binding;DROP TABLE product_cloud_execution_attempts;DROP TABLE product_cloud_executions;DROP TABLE product_cloud_model_attempts;DROP TABLE product_cloud_sessions;DROP TABLE IF EXISTS device_attachment_chunks;DROP TABLE IF EXISTS device_attachments;DROP TABLE IF EXISTS cloud_device_wakes;DROP TABLE IF EXISTS cloud_device_grant_origins;DROP TABLE IF EXISTS cloud_device_requests;DROP TABLE IF EXISTS device_mcp_capability_grants;DROP TABLE device_audit;DROP TABLE device_commands;DROP TABLE device_mutation_receipts;DROP TABLE device_capability_grants;DROP TABLE device_pair_tickets;DROP TABLE personal_devices;DROP TABLE personal_memory_reads;DROP TABLE personal_memory_grants;DROP TABLE personal_memory_entries;DROP TABLE github_goal_events;DROP TABLE github_goal_triggers;DROP TABLE product_input_results;DROP TABLE product_queue_controls;DROP TABLE goal_execution_contexts;DROP TRIGGER product_runtime_goal_identity_immutable;DROP INDEX product_runtime_goal_unique;ALTER TABLE product_session_runtimes DROP COLUMN goal_id;DROP INDEX idx_goal_automatic_task;ALTER TABLE personal_goal_tasks DROP COLUMN automatic;DROP TRIGGER product_approval_goal_scope_immutable;ALTER TABLE product_approvals DROP COLUMN goal_id;ALTER TABLE product_approvals DROP COLUMN run_id;ALTER TABLE product_approvals DROP COLUMN task_id;ALTER TABLE product_approvals DROP COLUMN expires_at;ALTER TABLE product_approvals DROP COLUMN resolution;UPDATE task_runs SET definition_snapshot=json_remove(definition_snapshot,'$.personal_goal');UPDATE router_state SET value='72' WHERE key='schema_version'",
   );

@@ -91,6 +91,10 @@ vi.mock('../src/logger.js', () => ({
 
 const db = await import('../src/db.js');
 const { createFeishuConnection } = await import('../src/feishu.js');
+const { createFeishuChannel } = await import('../src/im-channel.js');
+const { IMConnectionManager } = await import('../src/im-manager.js');
+const { ChannelRouteRejectedError } =
+  await import('../src/channel-admission.js');
 const { getChannelCursor, recordChannelInbox } =
   await import('../src/channel-reliability-store.js');
 
@@ -98,6 +102,18 @@ const openConnections: Array<{ stop(): Promise<void> }> = [];
 
 beforeAll(() => {
   db.initDatabase();
+  const now = new Date().toISOString();
+  db.createUser({
+    id: 'durable-feishu-owner',
+    username: 'durable-feishu-owner',
+    display_name: 'Durable Feishu Owner',
+    password_hash: 'test',
+    role: 'member',
+    status: 'active',
+    permissions: [],
+    created_at: now,
+    updated_at: now,
+  });
   db.setRegisteredGroup('web:durable-feishu-test', {
     name: 'Durable Feishu Test',
     folder: 'durable-feishu-test',
@@ -215,6 +231,125 @@ async function connect(
 }
 
 describe('Feishu durable Inbox and cursor integration', () => {
+  test('registers a first private message through the strict account manager and deduplicates replay', async () => {
+    const accountId = `account-first-private-${Date.now()}`;
+    db.createChannelAccount({
+      id: accountId,
+      owner_user_id: 'durable-feishu-owner',
+      provider: 'feishu',
+      name: accountId,
+      secret_ref: `channel-account:${accountId}`,
+      enabled: true,
+      auth_status: 'authorized',
+    });
+    const sourceJid = `feishu:ou_durable_user#account:${accountId}`;
+    const targetJid = 'web:durable-feishu-test';
+    const manager = new IMConnectionManager();
+    openConnections.push({ stop: () => manager.disconnectAll() });
+    const dispatched = vi.fn().mockReturnValue({ disposition: 'started' });
+    const onP2pSender = vi.fn();
+    const onNewChat = vi.fn((jid: string, name: string) => {
+      db.setRegisteredGroup(jid, {
+        name,
+        folder: 'durable-feishu-test',
+        added_at: new Date().toISOString(),
+        created_by: 'durable-feishu-owner',
+        channel_account_id: accountId,
+        target_main_jid: targetJid,
+      });
+    });
+    const resolver = vi.fn((jid: string) =>
+      db.getRegisteredGroup(jid)
+        ? { effectiveJid: targetJid, agentId: null }
+        : null,
+    );
+    const dispatcherIndex = controls.dispatchers.length;
+    await manager.connectChannel(
+      'durable-feishu-owner',
+      'feishu',
+      createFeishuChannel({
+        appId: 'app_durable',
+        appSecret: 'secret',
+        channelAccountId: accountId,
+      }),
+      {
+        onReady: vi.fn(),
+        onNewChat,
+        onP2pSender,
+        resolveEffectiveChatJid: resolver,
+        onFollowUpMessage: dispatched,
+      },
+      accountId,
+    );
+    const handler =
+      controls.dispatchers[dispatcherIndex]['im.message.receive_v1'];
+    const input = event('om_first_private', Date.now(), 'please reply 1');
+    expect(db.getRegisteredGroup(sourceJid)).toBeUndefined();
+
+    await handler(input);
+
+    expect(db.getRegisteredGroup(sourceJid)).toMatchObject({
+      channel_account_id: accountId,
+      target_main_jid: targetJid,
+      created_by: 'durable-feishu-owner',
+    });
+    expect(onP2pSender).toHaveBeenCalledWith('ou_durable_user');
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(dispatched).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetJid,
+        sourceJid,
+        messageId: 'om_first_private',
+      }),
+    );
+    expect(controls.messageCreate).not.toHaveBeenCalled();
+
+    await handler(input);
+
+    expect(dispatched).toHaveBeenCalledTimes(1);
+    expect(
+      recordChannelInbox({
+        provider: 'feishu',
+        accountId,
+        externalMessageId: input.message.message_id,
+        sourceJid,
+        chatId: input.message.chat_id,
+        status: 'queued',
+      }).item.status,
+    ).toBe('processed');
+  });
+
+  test('an existing private chat with a rejected route is not registered or claimed again', async () => {
+    const accountId = `account-stale-private-${Date.now()}`;
+    const sourceJid = `feishu:ou_durable_user#account:${accountId}`;
+    db.setRegisteredGroup(sourceJid, {
+      name: 'Existing private chat',
+      folder: 'durable-feishu-test',
+      added_at: new Date().toISOString(),
+      channel_account_id: accountId,
+      target_main_jid: 'web:missing-workspace',
+    });
+    const existing = db.getRegisteredGroup(sourceJid);
+    const onNewChat = vi.fn();
+    const onP2pSender = vi.fn();
+    const executed = vi.fn();
+    const connected = await connect(accountId, executed, {
+      normalizeIncomingJid: () => sourceJid,
+      onNewChat,
+      onP2pSender,
+      resolveEffectiveChatJid: () => {
+        throw new ChannelRouteRejectedError(sourceJid);
+      },
+    });
+
+    await connected.handler(event('om_stale_private', Date.now(), 'hello'));
+
+    expect(onNewChat).not.toHaveBeenCalled();
+    expect(onP2pSender).not.toHaveBeenCalled();
+    expect(executed).not.toHaveBeenCalled();
+    expect(db.getRegisteredGroup(sourceJid)).toEqual(existing);
+  });
+
   test('recovery gate queues a live event and executes it only after the gate opens', async () => {
     const accountId = `account-recovery-gate-${Date.now()}`;
     const executed = vi.fn();
@@ -434,13 +569,16 @@ describe('Feishu durable Inbox and cursor integration', () => {
     ).toBe('om_group_downtime');
   });
 
-  test('an intake exception stays queued and is automatically retried', async () => {
+  test('intake failures are retried without repeatedly notifying the user', async () => {
     vi.useFakeTimers();
     const accountId = `account-retry-${Date.now()}`;
     const executed = vi
       .fn()
       .mockImplementationOnce(() => {
         throw new Error('transient intake failure');
+      })
+      .mockImplementationOnce(() => {
+        throw new Error('still unavailable');
       })
       .mockImplementation(() => undefined);
     const connected = await connect(accountId, executed);
@@ -462,6 +600,12 @@ describe('Feishu durable Inbox and cursor integration', () => {
     await vi.advanceTimersByTimeAsync(5_100);
 
     expect(executed).toHaveBeenCalledTimes(2);
+    expect(controls.messageCreate).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5_100);
+
+    expect(executed).toHaveBeenCalledTimes(3);
+    expect(controls.messageCreate).toHaveBeenCalledTimes(1);
     expect(
       recordChannelInbox({
         provider: 'feishu',

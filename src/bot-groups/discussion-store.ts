@@ -657,6 +657,19 @@ export function discussionTurnWaitReason(
   sessionId: string,
 ): 'approval' | 'device' | undefined {
   if (!database) return undefined;
+  // A finished native input must rejoin the discussion even when an earlier
+  // tool effect still needs reconciliation. Settling the original turn checks
+  // its authority and native result proof; it never replays or approves tools.
+  const terminalInput = db()
+    .prepare(
+      `SELECT 1 FROM bot_group_discussion_turns t
+       JOIN product_session_inputs i
+         ON i.session_id=t.session_id AND i.request_id=t.request_id
+       WHERE t.session_id=? AND t.state='pending'
+         AND i.state IN ('completed','failed') LIMIT 1`,
+    )
+    .get(sessionId);
+  if (terminalInput) return undefined;
   const approval = db()
     .prepare(
       "SELECT 1 FROM product_approvals WHERE session_id=? AND state IN ('pending','approved','executing','uncertain') LIMIT 1",

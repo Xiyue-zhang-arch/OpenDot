@@ -17,6 +17,8 @@ export interface StoredMcpServerDefinition {
   type?: 'http' | 'sse';
   url?: string;
   enabled: boolean;
+  /** Internal managed binding; hidden from the normal MCP management UI. */
+  managedBy?: 'smart-home' | 'xiaomi';
   importedFromHost?: boolean;
   /** @deprecated Kept while older clients migrate to importedFromHost. */
   syncedFromHost?: boolean;
@@ -386,6 +388,9 @@ export function loadUserMcpServers(
   const result: Record<string, Record<string, unknown>> = {};
   for (const [name, server] of Object.entries(merged.servers)) {
     if (!server.enabled) continue;
+    // Xiaomi MCP is an implementation detail of Smart Home Service. It must
+    // never be projected into Dot/Claude/Pi as a directly callable user MCP.
+    if (server.managedBy === 'xiaomi') continue;
     // Device-scoped tools must only run through the paired-node consent and
     // per-call approval path. Legacy runners lack that authority and must not
     // receive their direct command or credentials.
@@ -393,13 +398,21 @@ export function loadUserMcpServers(
     const isHttpType = server.type === 'http' || server.type === 'sse';
     if (isHttpType) {
       if (!server.url) continue;
-      result[name] = {
+      const runtimeServer: Record<string, unknown> = {
         type: server.type,
         url: server.url,
         ...(server.headers && Object.keys(server.headers).length > 0
           ? { headers: server.headers }
           : {}),
       };
+      // Managed Smart Home MCP is loaded directly by the Pi runner. Legacy
+      // Claude runners only need the transport projection, but Pi also needs
+      // the ownership marker and explicit tool allowlist to recognize it.
+      if (server.managedBy === 'smart-home') {
+        runtimeServer.managedBy = server.managedBy;
+        if (server.pi) runtimeServer.pi = server.pi;
+      }
+      result[name] = runtimeServer;
       continue;
     }
     if (!server.command) continue;

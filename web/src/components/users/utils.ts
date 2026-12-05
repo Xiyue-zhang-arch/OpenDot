@@ -1,12 +1,6 @@
 import type { Permission } from '../../stores/auth';
 
-export function getErrorMessage(err: unknown, fallback: string): string {
-  if (typeof err === 'object' && err !== null && 'message' in err) {
-    const msg = (err as { message?: unknown }).message;
-    if (typeof msg === 'string' && msg.trim()) return msg;
-  }
-  return fallback;
-}
+export { extractErrorMessage as getErrorMessage } from '../../utils/error';
 
 export function samePermissions(left: Permission[], right: Permission[]): boolean {
   if (left.length !== right.length) return false;

@@ -1,3 +1,5 @@
+import computerTaskRoutes from './computer-tasks.js';
+import collaborationRoutes from './agents-collaboration.js';
 import { groupSessionOrigin } from '../bot-groups/discussion-store.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -120,6 +122,7 @@ function sessionCreation(
   prompt: string,
   key: unknown,
   runtime?: unknown,
+  computerHome?: unknown,
 ): { previous?: SubAgent; selection?: RuntimeSelection } {
   if (
     runtime !== undefined &&
@@ -128,6 +131,8 @@ function sessionCreation(
     )
   )
     throw new Error('Invalid Session runtime');
+  if (computerHome !== undefined && typeof computerHome !== 'boolean')
+    throw new Error('Invalid Computer Home option');
   if (
     key !== undefined &&
     (typeof key !== 'string' || !key.trim() || Buffer.byteLength(key) > 128)
@@ -141,6 +146,7 @@ function sessionCreation(
         name,
         prompt,
         ...(runtime !== undefined ? { runtime } : {}),
+        ...(computerHome === true ? { computerHome: true } : {}),
       }),
     )
     .digest('hex');
@@ -153,8 +159,12 @@ function sessionCreation(
       ...selectNewProductRuntime(
         jid,
         runtime as
-          'local-pi' | 'node-durable' | 'cloudflare-durable' | undefined,
+          | 'local-pi'
+          | 'node-durable'
+          | 'cloudflare-durable'
+          | undefined,
         prompt,
+        computerHome === true ? { allowPrivateContainerHome: true } : undefined,
       ),
       ...(typeof key === 'string'
         ? { createRequestId: key, createRequestDigest: digest }
@@ -389,7 +399,9 @@ router.get('/:jid/agents', authMiddleware, async (c) => {
     return c.json({ error: 'Forbidden' }, 403);
   }
 
-  const agents = listAgentsByJid(jid).filter((a) => a.source_kind !== 'computer_main' && !groupSessionOrigin(a.id));
+  const agents = listAgentsByJid(jid).filter(
+    (a) => a.source_kind !== 'computer_main' && !groupSessionOrigin(a.id),
+  );
   const virtualChatJids = agents
     .filter((a) => a.kind === 'conversation')
     .map((a) => `${jid}#agent:${a.id}`);
@@ -448,7 +460,10 @@ router.get('/:jid/sessions', authMiddleware, async (c) => {
   }
 
   const agents = listAgentsByJid(jid).filter(
-    (a) => a.kind === 'conversation' && a.source_kind !== 'computer_main' && !groupSessionOrigin(a.id),
+    (a) =>
+      a.kind === 'conversation' &&
+      a.source_kind !== 'computer_main' &&
+      !groupSessionOrigin(a.id),
   );
   const virtualChatJids = agents.map((a) => `${jid}#agent:${a.id}`);
   const latestByChatJid = getLatestMessagePreviewPerChat(virtualChatJids);
@@ -550,6 +565,7 @@ router.post('/:jid/agents', authMiddleware, async (c) => {
       description,
       body.requestId ?? c.req.header('Idempotency-Key'),
       body.runtime,
+      body.computerHome,
     );
     if (creation.previous)
       return c.json({
@@ -694,6 +710,7 @@ router.post('/:jid/sessions', authMiddleware, async (c) => {
       description,
       body.requestId ?? c.req.header('Idempotency-Key'),
       body.runtime,
+      body.computerHome,
     );
     if (creation.previous) {
       const previous = {
@@ -877,6 +894,9 @@ router.put(
   },
 );
 
+router.route('/', collaborationRoutes);
+router.route('/', computerTaskRoutes);
+
 router.get('/:jid/sessions/:sessionId/runtime', authMiddleware, async (c) => {
   const jid = c.req.param('jid');
   const id = c.req.param('sessionId');
@@ -967,9 +987,16 @@ router.get('/:jid/computer-main', authMiddleware, (c) => {
     const jid = c.req.param('jid');
     const user = c.get('user');
     const group = getRegisteredGroup(jid);
-    if (!group || group.created_by !== user.id || !canAccessGroup(user, { ...group, jid })) return c.json({ error: 'Computer session unavailable' }, 404);
+    if (
+      !group ||
+      group.created_by !== user.id ||
+      !canAccessGroup(user, { ...group, jid })
+    )
+      return c.json({ error: 'Computer session unavailable' }, 404);
     return c.json({ sessionId: mainComputerSession(user.id, jid) ?? null });
-  } catch { return c.json({ error: 'Computer session unavailable' }, 404); }
+  } catch {
+    return c.json({ error: 'Computer session unavailable' }, 404);
+  }
 });
 function mcpScope(jid: string, sessionId: string, ownerId: string) {
   const found = getProductRuntime(sessionId);
@@ -1381,7 +1408,11 @@ router.delete('/:jid/agents/:agentId', authMiddleware, async (c) => {
 
   if (getProductRuntime(agentId)?.runtime_kind === 'pi-durable') {
     try {
-      await getProductRuntimeService().stopSession(agentId, user.id);
+      await getProductRuntimeService().stopSession(
+        agentId,
+        user.id,
+        'session_delete',
+      );
     } catch {
       return c.json(
         {
@@ -1537,7 +1568,11 @@ router.delete('/:jid/sessions/:sessionId', authMiddleware, async (c) => {
 
   if (getProductRuntime(sessionId)?.runtime_kind === 'pi-durable') {
     try {
-      await getProductRuntimeService().stopSession(sessionId, user.id);
+      await getProductRuntimeService().stopSession(
+        sessionId,
+        user.id,
+        'session_delete',
+      );
     } catch {
       return c.json(
         {

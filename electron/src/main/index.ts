@@ -173,6 +173,12 @@ async function openExternalUrl(rawUrl: string): Promise<void> {
   if (!['http:', 'https:', 'mailto:'].includes(candidate.protocol)) {
     throw new Error('Only http, https, and mailto links can be opened');
   }
+  if (
+    (candidate.protocol === 'http:' || candidate.protocol === 'https:') &&
+    (candidate.username || candidate.password)
+  ) {
+    throw new Error('External URLs must not contain credentials');
+  }
   await shell.openExternal(candidate.toString());
 }
 
@@ -305,15 +311,19 @@ function createApplicationMenu(): void {
     ],
   };
   const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
-    {
-      label: 'OpenDot',
-      submenu: [
-        { label: 'About OpenDot', click: () => void showAbout() },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    },
+    ...(process.platform === 'darwin'
+      ? [{ role: 'appMenu' as const }]
+      : [
+          {
+            label: 'OpenDot',
+            submenu: [
+              { label: 'About OpenDot', click: () => void showAbout() },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]),
+    { role: 'editMenu' as const },
     viewMenu,
     {
       label: 'Help',
@@ -321,7 +331,7 @@ function createApplicationMenu(): void {
         {
           label: 'OpenDot on GitHub',
           click: () =>
-            void openExternalUrl('https://github.com/helsome/OpenDot'),
+            void openExternalUrl('https://github.com/Xiyue-zhang-arch/OpenDot'),
         },
       ],
     },

@@ -3,6 +3,7 @@
 import { Hono, type Context } from 'hono';
 import * as crypto from 'node:crypto';
 import { sdkQuery } from '../sdk-query.js';
+import { isRoutineTask } from '../personal-agent/routines/routine-confirm-store.js';
 import type { Variables } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
 import {
@@ -24,7 +25,6 @@ import {
   permanentlyDeleteTasksWithRevisions,
   getTaskRunById,
   getActiveTaskRunForTask,
-  getTaskRunsForTask,
   getRegisteredGroup,
   getAllRegisteredGroups,
   getUserHomeGroup,
@@ -450,6 +450,28 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
     );
   }
 
+  if (
+    validation.data.status === 'active' &&
+    existing.status === 'paused' &&
+    existing.next_run &&
+    isRoutineTask(id) &&
+    validation.data.schedule_type === undefined &&
+    validation.data.schedule_value === undefined &&
+    (validation.data.next_run === undefined ||
+      Date.parse(validation.data.next_run) <= Date.now()) &&
+    (!Number.isFinite(Date.parse(existing.next_run)) ||
+      Date.parse(existing.next_run) <= Date.now())
+  ) {
+    return c.json(
+      {
+        error:
+          'The Routine schedule has expired while paused; update its schedule before resuming.',
+        code: 'ROUTINE_SCHEDULE_EXPIRED',
+      },
+      409,
+    );
+  }
+
   if (existing.status === 'parsing') {
     const requestedFields = Object.entries(validation.data).filter(
       ([, value]) => value !== undefined,
@@ -631,8 +653,17 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
         throw new Error('Interval exceeds maximum (1 year)');
       }
       patchData.next_run = enablingOnce
-        ? computeNextRunForTaskResume(schedType, schedValue)
-        : computeNextRunForSchedule(schedType, schedValue);
+        ? computeNextRunForTaskResume(
+            schedType,
+            schedValue,
+            Date.now(),
+            existing.schedule_timezone ?? undefined,
+          )
+        : computeNextRunForSchedule(
+            schedType,
+            schedValue,
+            existing.schedule_timezone ?? undefined,
+          );
     } catch (err) {
       return c.json(
         {

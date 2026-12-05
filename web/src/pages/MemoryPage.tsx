@@ -1,3 +1,4 @@
+import { extractErrorMessage as getErrorMessage } from '../utils/error';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   useBeforeUnload,
@@ -113,14 +114,6 @@ const CHANGE_TYPE_LABELS: Record<string, string> = {
   update: '更新',
   forget: '忘记',
 };
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message.trim()) return message;
-  }
-  return fallback;
-}
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '未记录';

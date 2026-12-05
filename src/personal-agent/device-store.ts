@@ -31,6 +31,7 @@ import {
   bindCloudDeviceGrant,
   validateCloudDeviceBinding,
 } from './cloud-device-store.js';
+import { fenceScreenLeasesForResource } from './computer-resources/screen-lease.js';
 import {
   DeviceBindingSchema,
   DeviceGrantSchema,
@@ -497,6 +498,7 @@ export function heartbeatPersonalDevice(
         : null,
       id,
     );
+  if (!ready) fenceScreenLeasesForResource(id, 'disconnect');
   return projectPersonalDevice(node(id));
 }
 function projectPersonalDevice(value: NodeRow) {
@@ -741,6 +743,7 @@ export function findDeviceMcpGrant(
     declaration_digest: string;
     manifest_hash: string;
     tools: string;
+    allow_images: number;
     expires_at: string;
   }>;
   const grant = grants.find(
@@ -951,6 +954,7 @@ export function revokePersonalDevice(
         )
         .run(id);
       cancelCommands('node_id=?', [id], 'device_revoked');
+      fenceScreenLeasesForResource(id, 'device_revoked');
       auditDevice(owner, id, null, null, 'device_revocation', 'revoked', {
         revision,
       });

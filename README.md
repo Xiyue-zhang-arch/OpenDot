@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/helsome/OpenDot">GitHub</a> ·
+  <a href="https://github.com/Xiyue-zhang-arch/OpenDot">GitHub</a> ·
   <a href="DESIGN.md">设计规范</a> ·
   <a href="docs/API.md">API</a> ·
   <a href="docs/ACL-MATRIX.md">权限模型</a> ·
@@ -34,20 +34,35 @@ Dot 是用户可命名的个人助手；默认协调员通过稳定身份识别�
 
 ## 界面与体验
 
-[DESIGN.md](DESIGN.md) 是 Web、PWA 和 Electron 的设计真相源：一个对话栏、一个聊天画布、
-底部输入区，以及按需展开的工作、审批与上下文。明暗主题共用品牌蓝、字体层级和组件 Token。
+[DESIGN.md](DESIGN.md) 是 Web、PWA 和 Electron 的设计规范。当前桌面工作台采用深灰应用导航、
+白色消息列表和浅灰聊天区。私聊、群聊共用消息排版、输入区和操作菜单，支持浅色与深色主题。
 
 <p align="center">
-  <img src="docs/frontend-redesign/opendot/desktop-dark-opendot.png" alt="OpenDot desktop conversation in dark mode" width="900" />
+  <img src="docs/frontend-redesign/current/desktop-conversation.png" alt="当前 OpenDot 桌面工作台，包含应用导航、消息列表和聊天区，数据为模拟验收数据" width="1100" />
 </p>
 
 <p align="center">
-  <img src="docs/frontend-redesign/opendot/mobile-light-opendot.png" alt="OpenDot mobile conversation in light mode" width="260" />
-  <img src="docs/frontend-redesign/opendot/mobile-dark-approval.png" alt="OpenDot mobile approval sheet" width="260" />
+  <img src="docs/frontend-redesign/current/desktop-group-dark.png" alt="当前 OpenDot 深色群聊界面，数据为模拟验收数据" width="1100" />
 </p>
 
-图片来自隔离 HTTP/SQLite 测试环境；任务推理、触屏与键盘为模拟。完整桌面/手机、明暗主题、
-群聊、目标、审批与设置图片及回归证据见 [设计落地记录](docs/frontend-redesign/opendot-design-system.md)。
+截图来自当前前端构建的浏览器验收，API 和 WebSocket 均被模拟，不包含真实用户资料或模型运行结果。
+导航行为的验证见 [导航与工作区记录](docs/verification/sidebar-workspaces-2026-12-05.md)。
+
+### 页面入口
+
+| 入口             | 当前交互                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 消息             | 顶部搜索 Dot 和对话，快捷头像切换 Dot；Dot 助手和群聊默认展开，标题右侧的加号分别新建 Dot 和群聊                    |
+| 工作区与会话管理 | 默认折叠；内含默认折叠的工作区和最近会话。工作区标题右侧的加号用于新建；展开具体工作区后，点击绑定 Dot 进入已有会话 |
+| 聊天             | 查看流式消息、执行进展和审批；文件与电脑通过独立标签或面板打开，私聊协作按服务端状态显示                            |
+| 我的工作         | 查看目标、进展和成果；启用目标功能后提供例行任务与重要通知。未启用时进入定时任务页                                  |
+| 需要你处理       | 集中查看当前账号有权处理的事项与审批                                                                                |
+| 高级功能         | 进入能力库、Dot 配置、工作区记忆及用量等管理页面                                                                    |
+| 能力库           | 在智能家居、Skills、MCP 和 Plugins 间切换；未配置连接时提供接入指引                                                 |
+| 设置             | 配置模型、消息渠道、个人偏好和账号信息，具体可见项取决于权限                                                        |
+
+展开工作区不会新建会话或提交任务。搜索时自动展开匹配内容；清空搜索后恢复原折叠状态。
+手机端使用全宽聊天与抽屉式详情，不常驻桌面的两列导航。刷新或重新联网后，以服务端消息和运行快照恢复状态。
 
 ## 品牌与兼容性
 
@@ -64,6 +79,7 @@ Cookie/存储键、Docker 镜像标签和 Electron `cc.miniclaw.desktop`。桌�
 ### Agent 与 Workspace
 
 - 用 Agent Profile 保存身份、模型、思考级别、Skills、MCP 与执行策略。
+- 提示词编辑器提供制造业产线异常分析模板，可基于已授权的只读数据源整理批次追溯与排产建议；它不连接 MES/ERP，也不会控制 PLC 或自动放行产品。
 - 每个 Workspace 拥有独立的文件、Session、Memory、渠道绑定和执行边界。
 - Home Workspace 与自定义 Agent 分层管理，支持创建、重命名、重建、清空和删除。
 - 支持 Host 与 Docker 两种执行方式；需要隔离的任务可以在 Agent Runner 容器中运行。
@@ -92,12 +108,25 @@ Cookie/存储键、Docker 镜像标签和 Electron `cc.miniclaw.desktop`。桌�
 - Agent 运行前会计算有效能力 Manifest，并把 Skills、MCP、Memory、Workspace 与渠道上下文按策略注入。
 - 路径穿越、符号链接逃逸、越权 Workspace 与未授权 capability 会在边界层拒绝。
 
+### 智能家居
+
+- Dot 通过统一 `home_*` 工具查询和控制已授权设备，不需要知道底层是米家、Home Assistant 还是其他 Provider。
+- 支持工作区授权、设备能力校验、高风险审批、命令幂等、状态回读和操作审计。
+- 米家通过内置通用 MIoT Provider 接入，用户只需在智能家居页面扫码；Home Assistant 可直接使用长期访问令牌接入。详见 [`docs/smart-home.md`](docs/smart-home.md)。
+
 ### 渠道与自动化
 
 - 支持将消息渠道绑定到指定 Workspace 或 Session，并按用户、群聊、话题和 owner 规则进行 ACL 判断。
 - 支持飞书、Telegram、QQ、钉钉、微信、Discord、WhatsApp 等消息入口。
 - Scheduler 支持 Cron、固定间隔和一次性任务，提供立即运行、暂停、取消、运行历史和结果投递。
 - 后台任务、Subagent 和渠道回复都沿用同一套 Workspace、Session、owner 与权限上下文。
+
+### 协作、电脑与成果
+
+- 私聊协作以独立子线程展示后台工作，各自保留会话、预算和授权范围。
+- Computer/Home 页面与聊天面板展示电脑资源、任务状态和人工接管入口，具体执行需要设备在线及相应授权。
+- 例行任务支持先预览、再确认；结构化成果与重要通知关联服务端记录，不能将模型口头声明视为执行回执。
+- 微信私聊可将任务交给已授权的 Dot 群，详见下方的微信群协作说明。
 
 ### Electron Desktop
 
@@ -132,19 +161,40 @@ Web Client / Electron Desktop / Message Channels
 
 核心边界保持清晰：Backend 负责认证、持久化、队列、调度、渠道和授权；Pi Runner 负责 Agent 执行；Workspace 决定文件与运行边界；Electron Renderer 只负责界面和受限的桌面桥接。
 
+## 代码组织与二次开发
+
+| 模块           | 代码位置与职责                                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 页面与导航     | [`web/src/pages`](web/src/pages)、[`web/src/components/layout`](web/src/components/layout)，负责页面组合、导航与工作区展示                                             |
+| 聊天与群聊     | [`web/src/components/chat`](web/src/components/chat)、[`web/src/features/bot-groups`](web/src/features/bot-groups)，负责消息、输入、成员和审批交互                     |
+| 前端状态       | [`web/src/stores`](web/src/stores)，通过 Zustand 管理接口结果与页面状态                                                                                                |
+| 网络与错误     | [`web/src/api/client.ts`](web/src/api/client.ts) 处理认证 Cookie、超时和 HTTP 错误；[`web/src/utils/error.ts`](web/src/utils/error.ts) 统一提取错误信息                |
+| 视觉样式       | [`web/src/styles`](web/src/styles)，统一应用壳、导航、消息与输入区样式；修改前先读设计规范                                                                             |
+| HTTP 与权限    | [`src/routes`](src/routes)、[`src/web-context.ts`](src/web-context.ts)，组织路由、资源访问校验与业务操作                                                               |
+| Runtime 与任务 | [`src/personal-agent`](src/personal-agent)、[`src/task-scheduler.ts`](src/task-scheduler.ts)、[`src/group-queue.ts`](src/group-queue.ts)，负责持久会话、任务调度与执行 |
+| 群聊与渠道协作 | [`src/bot-groups`](src/bot-groups)、[`src/im-manager.ts`](src/im-manager.ts)，负责讨论、受控委派、账号路由与结果投递                                                   |
+| 智能家居       | [`src/smart-home`](src/smart-home)、[`apps/smart-home-mcp`](apps/smart-home-mcp)，负责 Provider、设备授权和 MCP 接入                                                   |
+| Agent Runner   | [`container/agent-runner/src`](container/agent-runner/src)，对接 Pi、工具和 Host/Container 执行环境                                                                    |
+| 桌面封装       | [`electron/src`](electron/src)，负责 Main/Preload 与受限桌面能力                                                                                                       |
+| 验证           | [`tests`](tests)、[`web/tests/e2e`](web/tests/e2e)，分别存放组件、业务与故障测试，以及浏览器交互测试                                                                   |
+
+新增功能通常从页面、Store/API 和对应服务端路由开始，再接入现有 Runtime 或领域函数。
+权限判断留在服务端。整理重复代码时保留请求去重、账号与工作区隔离、取消和重试规则；
+仍有调用方的兼容运行器与协议不能仅凭名称陈旧就删除。
+
 ## 快速开始
 
 ### 环境要求
 
 - Node.js 22.19 或更高版本（推荐 Node.js 24 LTS；Pi Durable 存储需要内置 SQLite）
 - npm
-- GNU Make
+- GNU Make 为可选工具，仅使用 `make` 命令时需要；下方 npm 启动流程不依赖它
 - 如果使用容器执行模式，需要 Docker
 
 ### 启动 Backend 与 Web Client
 
 ```bash
-git clone https://github.com/helsome/OpenDot.git
+git clone https://github.com/Xiyue-zhang-arch/OpenDot.git
 cd OpenDot
 
 npm install
@@ -160,6 +210,9 @@ npm start
 
 默认地址：<http://127.0.0.1:3000>
 
+以上 npm 命令同样适用于 Windows PowerShell。先确认终端当前目录是包含 `package.json` 的 OpenDot 根目录。
+`npm start` 使用已构建的文件，修改后端代码后需重新构建；开发时使用 `npm run dev:all`。
+
 开发模式可以直接启动 Backend 和 Vite Web Client：
 
 ```bash
@@ -167,6 +220,11 @@ npm run dev:all
 ```
 
 首次进入时完成管理员初始化和 Provider 配置即可。Provider/渠道接入步骤现在可以选择“稍后设置”，跳过后仍可进入工作台，之后在设置中补齐模型和渠道配置。
+使用真实对话需要配置有效模型凭证；仅启动页面不会自动获得模型、消息渠道或设备权限。
+
+默认启动只提供本机服务。让其他人访问时需要持续运行后端，并配置 HTTPS 入口。
+单独部署 `web/dist` 无法提供 Agent 执行、数据库和渠道连接。云端 Runtime 的部署边界见
+[部署文档](docs/personal-agent/cloudflare-deployment.md)。
 
 Agent 容器镜像默认使用 `helsome/miniclaw-agent:latest`，可以通过 `MINICLAW_CONTAINER_IMAGE` 或 `CONTAINER_IMAGE` 覆盖。
 
@@ -174,7 +232,17 @@ Agent 容器镜像默认使用 `helsome/miniclaw-agent:latest`，可以通过 `M
 
 第三方 OpenAI Completions 接口需在 Provider 的自定义环境变量中设置 `MINICLAW_MODEL_API=openai-completions`；默认协议为 `anthropic-messages`。该设置同时用于普通 Dot 对话的 Host / Container Runner。生产容器使用镜像内配套的源码和 Prompt；仅开发时可显式设置 `MINICLAW_CONTAINER_LIVE_SOURCE=true` 挂载本机源码，修改正式 Runner 后应重新构建镜像。
 
-原生群聊由 `MINICLAW_BOT_GROUPS=true` 启用；需要 Bot 执行协作时另设 `MINICLAW_BOT_HANDOFFS=true`。创建入口位于「Dot 和对话 → ＋新建群聊」。Bot 执行仍需群聊管理员在设置中明确授予运行权限与调用预算。
+原生群聊可在项目根目录的 `.env` 中启用，本机多 Dot 讨论需要以下配置，保存后重启后端：
+
+```dotenv
+MINICLAW_BOT_GROUPS=true
+MINICLAW_BOT_HANDOFFS=true
+MINICLAW_DURABLE_RUNTIME=true
+```
+
+点击消息列表中群聊标题右侧的加号即可新建群聊，也可从 Dot 和对话面板进入。选择已有 Dot 创建群聊后，点击「允许 Dot 相互回应」，再发送消息开始讨论。普通文本讨论沿用各 Dot 已配置的模型，由群聊所有者的操作准备有用量上限的对话授权；文件、设备和其他工具能力仍需单独授权。页面会显示可用 Dot 数、讨论是否开启，以及配置失败后的重试入口。
+
+群聊消息与各 Dot 的持久会话会保留，重启后可继续查看和使用。`MINICLAW_DURABLE_MAIN` 是独立的主会话迁移开关，启用原生群聊无需设置它。
 
 ### 启动 Electron Desktop
 
@@ -188,6 +256,13 @@ npm run dev:all
 
 ```bash
 MINICLAW_RENDERER_URL=http://127.0.0.1:5173 npm run desktop:dev
+```
+
+Windows PowerShell 使用以下写法：
+
+```powershell
+$env:MINICLAW_RENDERER_URL = 'http://127.0.0.1:5173'
+npm run desktop:dev
 ```
 
 如果直接使用 Backend 提供的构建后页面，可以省略 `MINICLAW_RENDERER_URL`：
@@ -218,7 +293,7 @@ npm run desktop:package
 
 | 命令                          | 说明                                                 |
 | ----------------------------- | ---------------------------------------------------- |
-| `npm run dev:all`             | 启动 Backend 与 Vite Web Client                      |
+| `npm run dev:all`             | 启动 Backend、Vite Web Client 与智能家居 MCP 服务    |
 | `npm run build:all`           | 构建 Backend、Web Client 与 Agent Runner             |
 | `npm run typecheck`           | 检查 Backend TypeScript                              |
 | `make typecheck`              | 执行 Backend、Web、Agent Runner 的完整类型与文档检查 |
@@ -240,7 +315,7 @@ npm run desktop:package
 | `MINICLAW_RENDERER_URL`    | Electron 要加载的 Renderer 地址，适合本地 Vite 开发 | 与 Server URL 相同              |
 | `MINICLAW_CONTAINER_IMAGE` | Agent Runner 使用的容器镜像                         | `helsome/miniclaw-agent:latest` |
 | `CONTAINER_IMAGE`          | 容器镜像的兼容覆盖项                                | 同上                            |
-| `WEB_PORT`                 | Makefile 启动 Backend 使用的端口                    | `3000`                          |
+| `WEB_PORT`                 | Backend 监听端口                                    | `3000`                          |
 | `MINICLAW_DEMO_OPEN`       | 回环地址免登录演示模式，详见 [`DEMO.md`](DEMO.md)   | 关闭                            |
 | `PROVIDER_SETUP_SKIPPED`   | 没有系统设置文件时跳过 Provider 引导                | 关闭                            |
 
@@ -312,6 +387,21 @@ npm run desktop:build
 ```
 
 如果改动了 UI、桌面窗口或交互流程，请附上截图或简短的视觉 QA 说明。新增桌面能力优先放在 Main/Preload，并保持 Renderer 不接触 SQLite、filesystem、credentials、Docker 和 shell/process。
+
+## 通过微信安排群协作任务
+
+已配对的微信私聊可以连接一个自己拥有的原生 Dot 群。群里必须启用相互讨论，并包含微信当前绑定的 Dot。在微信发送 `/team 群名` 完成连接，之后直接发送任务。系统会复述原始需求，把任务提交到该群，并把公开结果回复到原微信账号。
+
+- `/team status` 查询最近任务的进度或结果。
+- `/team stop` 停止最近仍在运行的任务。
+- `/team off` 关闭群协作，恢复当前 Dot 的普通私聊。
+- 收到成果审批通知后，复制其中完整的 `/approve 审批ID 摘要` 或 `/deny 审批ID 摘要` 命令。普通的“同意”不会授予工具权限。
+
+文件权限仍由每位 Dot 的群授权决定。Node 本地任务可显式授予 `read_workspace_file` 和 `create_approved_artifact`。前者支持受工作目录约束的目录列表、UTF-8 文本和有文字层的 PDF；PDF 需要安装 `pdftotext`，也可用 `MINICLAW_PDFTOTEXT_PATH` 指定其绝对路径。扫描 PDF 尚需 OCR。审批完成的成果新建到对应 Host 工作目录的 `OpenDot成果/审批ID.md`，不覆盖原文件。
+
+原生群会话的工具身份不可变。已有纯对话会话需要增加文件能力时，应新建专门的任务群，在首次执行前完成授权。工具授权到期后需重新检查授权。微信请求、原生讨论和出站消息分别保留原始身份；发送回执不明时不会自动重复发送，可通过新的 `/team status` 主动查询结果。回复凭据按微信账号加密保存，用于服务重启后回传任务结果。
+
+任务已经结束但结果尚未通知时，`/team status` 与自动通知共用同一条完成结果，不补发过期的任务确认。同一条查询重试或服务重启后重放不会再发送一份结果。收到通知后主动发送新的查询仍可查看结果。最终通知优先采用协调员的最后结论，并附上已保存成果的位置，不拼接过时的审批进度和全部群发言。
 
 ## License
 

@@ -3,7 +3,7 @@ import type { EphemeralDeviceImages } from './ephemeral-device-images.js';
 import {
   createModels,
   createProvider,
-  type Models,
+  type MutableModels,
 } from '@earendil-works/pi-ai/models';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
@@ -13,6 +13,7 @@ import {
 } from '../runtime-config.js';
 import {
   getAgentProfileForWorkspace,
+  peekAgentProfileForWorkspace,
   getAgent,
   getRegisteredGroup,
   getUserById,
@@ -37,6 +38,11 @@ export type ProductModelAccess = {
    * They may run on an owned container Workspace without granting that user a
    * Host execution role. Private and Goal Sessions keep the Host requirement. */
   allowContainerWorkspace?: boolean;
+  /** Explicit server-controlled opt-in for private container Sessions bound to
+   * a Computer Home execution contract. Never inherited by Host, Goal, Group,
+   * Collaboration or Cloud paths. */
+  allowPrivateContainerHome?: boolean;
+  readOnly?: boolean;
 };
 
 export function productModelConfiguration(
@@ -50,7 +56,17 @@ export function productModelConfiguration(
   const owner = getUserById(workspace.created_by);
   if (!owner || owner.status !== 'active' || owner.deleted_at)
     throw new Error('Workspace owner is unavailable');
-  if (access?.allowContainerWorkspace) {
+  if (access?.allowContainerWorkspace && access?.allowPrivateContainerHome)
+    throw new Error('Conflicting workspace execution access');
+  if (access?.allowPrivateContainerHome) {
+    if (
+      workspace.executionMode !== 'container' ||
+      !workspaceJid.startsWith('web:')
+    )
+      throw new Error(
+        'Private container Home requires an owned web container workspace',
+      );
+  } else if (access?.allowContainerWorkspace) {
     if (
       workspace.executionMode !== 'host' &&
       workspace.executionMode !== 'container'
@@ -67,7 +83,9 @@ export function productModelConfiguration(
       throw new Error('Host execution permission unavailable');
   }
   const profile = resolveEffectiveAgentProfile(
-    getAgentProfileForWorkspace(workspace.folder, workspace.created_by),
+    (access?.readOnly
+      ? peekAgentProfileForWorkspace
+      : getAgentProfileForWorkspace)(workspace.folder, workspace.created_by),
   );
   const id = providerId ?? profile?.model_config_id ?? getDefaultProviderId();
   if (!id)
@@ -125,6 +143,10 @@ export function productModelConfiguration(
         ...(access?.allowContainerWorkspace &&
         workspace.executionMode === 'container'
           ? { groupWorkspaceMode: 'container' }
+          : {}),
+        ...(access?.allowPrivateContainerHome &&
+        workspace.executionMode === 'container'
+          ? { privateContainerHome: true }
           : {}),
         folder: workspace.folder,
         root: workspace.customCwd ?? null,
@@ -202,6 +224,30 @@ export function selectNewProductRuntime(
     return { kind: 'pi-coding-agent' };
   }
   const workspace = getRegisteredGroup(workspaceJid);
+  if (access?.allowPrivateContainerHome) {
+    if (requested !== 'node-durable')
+      throw new Error('Private container Home requires node-durable runtime');
+    if (
+      process.env.MINICLAW_EXPERIMENTAL_COMPUTER_HOME?.trim().toLowerCase() !==
+      'true'
+    )
+      throw new Error('Computer Home execution is disabled');
+    if (
+      workspace?.executionMode !== 'container' ||
+      !workspaceJid.startsWith('web:')
+    )
+      throw new Error(
+        'Private container Home requires an owned web container workspace',
+      );
+    const selected = productModelConfiguration(workspaceJid, undefined, {
+      allowPrivateContainerHome: true,
+    });
+    return {
+      kind: 'pi-durable',
+      providerId: selected.id,
+      configFingerprint: selected.fingerprint,
+    };
+  }
   if (workspace?.executionMode !== 'host' && !access?.allowContainerWorkspace) {
     if (requested === 'node-durable')
       throw new Error('Durable requires an authorized Host workspace');
@@ -222,7 +268,7 @@ export function createProductModels(
   access?: ProductModelAccess,
   deviceImages?: EphemeralDeviceImages,
 ): {
-  models: Models;
+  models: MutableModels;
   model: { provider: string; modelId: string };
   instructions: string;
   visionInput: boolean;
@@ -323,4 +369,103 @@ export function createProductModels(
     visionInput: selected.visionInput,
     instructions: `${instructions}\n\nSession instructions:\n${getAgent(runtime.session_id)?.prompt ?? ''}`,
   };
+}
+
+/** Register an isolated, vision-required provider for a single ComputerTask
+ * owned conversation. Every dispatch re-verifies frozen configuration and
+ * live authority; never falls back to the parent session provider. */
+export function registerComputerTaskModelProvider(
+  models: MutableModels,
+  input: {
+    taskSessionId: string;
+    expectedFingerprint: string;
+    assertAuthority: () => {
+      id: string;
+      api: string;
+      baseUrl: string;
+      modelId: string;
+      maxOutputTokens: number;
+      visionInput: boolean;
+      fingerprint: string;
+    };
+    chargeModelRequest: ModelRequestCharge;
+    deviceImages: EphemeralDeviceImages;
+  },
+): { provider: string; modelId: string } {
+  const selected = input.assertAuthority();
+  if (
+    !selected.visionInput ||
+    selected.fingerprint !== input.expectedFingerprint
+  )
+    throw new Error(
+      'ComputerTask vision model configuration changed (needs_configuration)',
+    );
+  const id = `miniclaw-computer-${input.taskSessionId}`;
+  const common = {
+    id: selected.modelId,
+    name: selected.modelId,
+    provider: id,
+    baseUrl: selected.baseUrl,
+    headers: opencodeSessionHeaders(selected.baseUrl, input.taskSessionId),
+    reasoning: false,
+    input: ['text', 'image'] as ('text' | 'image')[],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128_000,
+    maxTokens: selected.maxOutputTokens,
+  };
+  const verifyLive = () => {
+    const current = input.assertAuthority();
+    if (
+      !current.visionInput ||
+      current.fingerprint !== input.expectedFingerprint
+    )
+      throw new Error(
+        'ComputerTask vision model configuration changed (needs_configuration)',
+      );
+    return current;
+  };
+  const auth = {
+    apiKey: {
+      name: 'MiniClaw ComputerTask provider',
+      resolve: async () => {
+        const current = verifyLive();
+        const { config } = resolveProviderById(current.id, { required: true });
+        return {
+          auth: { apiKey: config.anthropicApiKey || config.anthropicAuthToken },
+          source: 'MiniClaw encrypted provider configuration',
+        };
+      },
+    },
+  };
+  const baseApi =
+    selected.api === 'openai-completions'
+      ? openAICompletionsApi()
+      : anthropicMessagesApi();
+  models.setProvider(
+    createProvider({
+      id,
+      name: 'MiniClaw ComputerTask vision model',
+      baseUrl: selected.baseUrl,
+      auth,
+      models: [
+        {
+          ...common,
+          api:
+            selected.api === 'openai-completions'
+              ? 'openai-completions'
+              : 'anthropic-messages',
+        },
+      ],
+      api: meteredModelApi(
+        baseApi,
+        () => {
+          verifyLive();
+        },
+        input.chargeModelRequest,
+        undefined,
+        input.deviceImages,
+      ),
+    }),
+  );
+  return { provider: id, modelId: selected.modelId };
 }

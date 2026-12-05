@@ -1,0 +1,320 @@
+/* Conversation rhythm from the public OpenDot reference. Content and actions
+   keep their existing authorization, grouping and disclosure behavior. */
+.product-shell .group-conversation-header h1 {
+  font-family: var(--font-interface);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.conversation-transcript-content {
+  /* Include the transcript's 16px side padding in its outer width. */
+  max-width: 792px;
+}
+
+.chat-dot-message {
+  margin-bottom: 24px;
+}
+
+.chat-user-message {
+  margin-bottom: 24px;
+}
+
+.chat-user-message-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.chat-user-message-meta .product-icon-action {
+  width: 36px;
+  height: 36px;
+}
+
+.chat-user-message-body {
+  min-width: 0;
+  padding-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.chat-dot-message .chat-dot-message-author {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.group-conversation .group-timeline {
+  padding-inline: max(24px, calc((100% - 760px) / 2));
+}
+
+.group-timeline .group-message {
+  width: 100%;
+  max-width: none;
+  margin: 8px 0 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.group-message .group-message-author {
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.group-message .group-message-author-name {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.group-message[data-author-kind='user'] .group-message-author-name {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.group-message-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.group-message[data-author-kind='bot'] .group-message-content {
+  padding-left: 34px;
+}
+
+.group-timeline .group-message[data-grouped='true'] {
+  margin-top: 2px;
+}
+
+.group-message[data-grouped='true'] .group-message-meta {
+  float: right;
+  position: relative;
+  z-index: 1;
+}
+
+.group-system-history {
+  margin-block: 8px 20px;
+  color: var(--text-tertiary);
+}
+
+.group-system-history > summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 32px;
+  padding-block: 7px;
+  font-size: 12px;
+}
+
+@media (min-width: 768px) {
+  .product-shell :is(.conversation-header, .group-conversation-header) {
+    min-height: 58px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .group-message .group-message-meta {
+    min-height: 32px;
+    margin-bottom: 4px;
+  }
+
+  .group-message .group-message-avatar-link {
+    position: relative;
+    width: 26px;
+    height: 26px;
+  }
+
+  .group-message-avatar-link::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+
+  .group-message-meta > [aria-label='消息菜单'] {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (max-width: 767px) {
+  .chat-user-message-meta,
+  .chat-user-message-meta .product-icon-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .group-conversation-header {
+    min-height: 60px;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .group-conversation .group-timeline {
+    padding-inline: 16px;
+  }
+
+  .group-message .group-message-avatar-link {
+    width: 44px;
+    height: 44px;
+    margin-left: -9px;
+    margin-right: -9px;
+  }
+
+  .group-system-history > summary {
+    min-height: 44px;
+    padding-block: 13px;
+  }
+}
+
+/* Feishu-style conversation surfaces. Existing Markdown and font preferences
+   remain owned by their renderers; this only changes the surrounding canvas. */
+.feishu-private-conversation {
+  --feishu-chat-background: #f8f9fb;
+  --feishu-received-background: #eef0f3;
+  --feishu-sent-background: #e0ebff;
+  background: var(--feishu-chat-background);
+}
+
+.dark .feishu-private-conversation {
+  --feishu-chat-background: #151922;
+  --feishu-received-background: #242b37;
+  --feishu-sent-background: #263d65;
+}
+
+.feishu-private-conversation .conversation-canvas {
+  background: var(--feishu-chat-background);
+}
+
+.feishu-private-conversation .conversation-transcript-content {
+  max-width: 1048px;
+  padding-inline: 24px;
+}
+
+.feishu-private-conversation [data-conversation-timeline] {
+  padding-top: 28px;
+}
+
+.feishu-private-conversation :is(.chat-user-message, .chat-dot-message) {
+  margin-bottom: 24px;
+}
+
+.feishu-private-conversation .chat-user-message {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.feishu-private-conversation .chat-user-message-layout {
+  width: fit-content;
+  max-width: 86%;
+}
+
+.feishu-private-conversation .chat-user-message-meta {
+  justify-content: flex-end;
+  min-height: 28px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.feishu-private-conversation .chat-user-message-meta .product-icon-action {
+  order: -1;
+  width: 30px;
+  height: 28px;
+  margin-left: 0;
+  margin-right: 2px;
+}
+
+.feishu-private-conversation .chat-user-message-body {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  padding: 12px 16px;
+  border-radius: 10px 3px 10px 10px;
+  background: var(--feishu-sent-background);
+  color: var(--text-primary);
+}
+
+.feishu-private-conversation .feishu-chat-message-layout {
+  gap: 12px;
+}
+
+.feishu-private-conversation .feishu-message-meta {
+  min-height: 22px;
+  color: var(--text-tertiary);
+  line-height: 1.6;
+}
+
+.feishu-private-conversation .chat-dot-message-author {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.feishu-private-conversation .feishu-chat-bubble {
+  width: fit-content;
+  max-width: 100%;
+  padding: 14px 16px;
+  border-radius: 3px 10px 10px 10px;
+  background: var(--feishu-received-background);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.feishu-private-conversation .feishu-message-actions {
+  gap: 2px;
+  opacity: 0;
+}
+
+.feishu-private-conversation
+  .chat-dot-message:is(:hover, :focus-within)
+  .feishu-message-actions {
+  opacity: 1;
+}
+
+@media (max-width: 1023px) {
+  .feishu-private-conversation .feishu-chat-bubble {
+    max-width: calc(100% - 52px);
+    margin-left: 52px;
+  }
+
+  .feishu-private-conversation .feishu-message-actions {
+    margin-left: 52px;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .feishu-private-conversation .conversation-transcript-content {
+    padding-inline: 14px;
+  }
+
+  .feishu-private-conversation [data-conversation-timeline] {
+    padding-top: 20px;
+  }
+
+  .feishu-private-conversation .chat-user-message-layout {
+    max-width: 94%;
+  }
+
+  .feishu-private-conversation .chat-user-message-meta .product-icon-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .feishu-private-conversation
+    :is(.chat-user-message-body, .feishu-chat-bubble) {
+    padding: 10px 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .feishu-private-conversation .feishu-message-actions {
+    opacity: 1;
+  }
+}

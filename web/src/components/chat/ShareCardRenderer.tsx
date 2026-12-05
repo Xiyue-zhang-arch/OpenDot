@@ -214,7 +214,7 @@ export const ShareCardRenderer = forwardRef<
           style={{ width: 16, height: 16, borderRadius: 3 }}
         />
         <span style={{ fontSize: 12, color: '#94a3b8' }}>
-          OpenDot · github.com/helsome/OpenDot
+          OpenDot · github.com/Xiyue-zhang-arch/OpenDot
         </span>
       </div>
     </div>

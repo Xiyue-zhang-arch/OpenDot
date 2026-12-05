@@ -784,7 +784,7 @@ test('single chat keeps both turns and the latest reply above the composer acros
       '记住本轮主题是手机聊天体验。',
       '接着前一轮给出建议。',
     ].entries()) {
-      await page.getByRole('textbox').fill(prompt);
+      await page.getByPlaceholder('输入消息...').fill(prompt);
       await page.getByRole('button', { name: '发送消息', exact: true }).click();
       await expect(
         page.getByText(

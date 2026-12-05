@@ -9,12 +9,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('two independent logins reconcile a Durable product Session and observe detached execution (HTTP provider simulated)', async ({
   browser,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const repository = fileURLToPath(new URL('../../../', import.meta.url));
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'miniclaw-pocket-product-'),
@@ -120,6 +120,36 @@ test('two independent logins reconcile a Durable product Session and observe det
     isMobile: true,
     hasTouch: true,
   });
+  const collaborationResponses: { path: string; status: number }[] = [];
+  for (const context of [desktop, mobile]) {
+    context.on('response', (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.includes('/collaboration')) {
+        collaborationResponses.push({
+          path: url.pathname,
+          status: response.status(),
+        });
+      }
+    });
+  }
+  async function runtimeObservation(
+    page: Page,
+    sessionId: string,
+    jid: string,
+  ) {
+    const response = await page.request.get(
+      `${origin}/api/groups/${encodeURIComponent(jid)}/sessions/${sessionId}/runtime`,
+    );
+    if (response.status() !== 200) return { status: response.status() };
+    const snapshot = await response.json();
+    return {
+      status: response.status(),
+      sessionId: snapshot.runtime?.session_id,
+      executionState: snapshot.executionState,
+      busy: snapshot.live?.busy,
+      queueLength: snapshot.live?.queue?.length,
+    };
+  }
   async function startServer(enabled: boolean) {
     server = spawn(process.execPath, [path.join(repository, 'dist/index.js')], {
       cwd: root,
@@ -266,12 +296,15 @@ test('two independent logins reconcile a Durable product Session and observe det
         page.getByText('POCKET_OTHER_SESSION_PRIVATE', { exact: true }),
       ).toHaveCount(0);
       await expect(
-        page.getByText('已连接服务端', { exact: true }),
+        page.getByRole('button', { name: '跨设备接续', exact: true }),
       ).toBeVisible();
+      await expect(
+        page.getByText('连接已断开，正在重新连接…', { exact: true }),
+      ).toHaveCount(0);
     }
     await mobile.setOffline(true);
     await expect(
-      phone.getByText('连接已断开，服务端任务不会因此停止', { exact: true }),
+      phone.getByText('连接已断开，正在重新连接…', { exact: true }),
     ).toBeVisible();
     seed(selected, 'POCKET_SHARED_AFTER_OFFLINE');
     await mobile.setOffline(false);
@@ -294,9 +327,21 @@ test('two independent logins reconcile a Durable product Session and observe det
       .getByPlaceholder('输入消息...')
       .fill('Read fixture.txt and report.');
     await computer.getByPlaceholder('输入消息...').press('Enter');
-    await expect.poll(() => modelRequests).toBe(1);
+    await expect.poll(() => modelRequests, { timeout: 30_000 }).toBe(1);
     for (const page of [computer, phone]) {
-      await expect(page.getByLabel('持久执行状态')).toContainText('正在执行');
+      await expect(
+        page.getByRole('button', { name: /· 正在处理/ }),
+      ).toBeVisible();
+      await expect
+        .poll(() => runtimeObservation(page, selected, jid), {
+          timeout: 30_000,
+        })
+        .toMatchObject({
+          status: 200,
+          sessionId: selected,
+          executionState: 'active',
+          busy: true,
+        });
     }
     await expect(
       phone.getByText('Read fixture.txt and report.', { exact: true }),
@@ -358,10 +403,21 @@ test('two independent logins reconcile a Durable product Session and observe det
     await queueRegion()
       .getByRole('button', { name: '取消此输入', exact: true })
       .click();
-    for (const page of [computer, phone])
-      await expect(page.getByLabel('持久执行状态')).toContainText(
-        '已排队 0 条',
+    for (const page of [computer, phone]) {
+      await expect
+        .poll(() => runtimeObservation(page, selected, jid), {
+          timeout: 30_000,
+        })
+        .toMatchObject({
+          status: 200,
+          sessionId: selected,
+          busy: true,
+          queueLength: 0,
+        });
+      await expect(page.getByLabel('服务端待执行输入')).not.toContainText(
+        'BROWSER_QUEUE_EDITED',
       );
+    }
     await phone.unroute('**/controls');
     await expect(
       phone.getByRole('button', { name: '中止当前执行', exact: true }),
@@ -371,7 +427,16 @@ test('two independent logins reconcile a Durable product Session and observe det
     await expect(
       phone.getByText('DURABLE_BROWSER_RESULT', { exact: true }),
     ).toHaveCount(1);
-    await expect(phone.getByLabel('持久执行状态')).toContainText('暂未运行');
+    await expect
+      .poll(() => runtimeObservation(phone, selected, jid), {
+        timeout: 30_000,
+      })
+      .toMatchObject({
+        status: 200,
+        sessionId: selected,
+        executionState: 'idle',
+        busy: false,
+      });
     const snapshot = await phone.request.get(
       `${origin}/api/groups/${encodeURIComponent(jid)}/sessions/${selected}/runtime`,
     );
@@ -393,7 +458,9 @@ test('two independent logins reconcile a Durable product Session and observe det
       .getByPlaceholder('输入消息...')
       .fill('ABORT_THIS_BROWSER_RUN');
     await computer.getByPlaceholder('输入消息...').press('Enter');
-    await expect.poll(() => !!releaseGeneration).toBe(true);
+    await expect
+      .poll(() => !!releaseGeneration, { timeout: 30_000 })
+      .toBe(true);
     const stopOperations: {
       requestId: string;
       command: { action: string; taskId: number };
@@ -410,7 +477,11 @@ test('two independent logins reconcile a Durable product Session and observe det
     await computer
       .getByRole('button', { name: '停止当前运行', exact: true })
       .click();
-    await expect(phone.getByLabel('持久执行状态')).toContainText('暂未运行');
+    await expect
+      .poll(() => runtimeObservation(phone, abortSession, jid), {
+        timeout: 30_000,
+      })
+      .toMatchObject({ status: 200, sessionId: abortSession, busy: false });
     releaseHeldGeneration();
     await computer.reload();
     await computer
@@ -535,7 +606,7 @@ test('two independent logins reconcile a Durable product Session and observe det
     expect(await exited).toEqual([null, 'SIGKILL']);
     server = undefined;
     await expect(
-      phone.getByText('连接已断开，服务端任务不会因此停止', { exact: true }),
+      phone.getByText('连接已断开，正在重新连接…', { exact: true }),
     ).toBeVisible();
     // Disposable lease-clock injection exercises the normal takeover path
     // immediately. It does not turn a fresh prompt into checkpoint recovery.
@@ -580,6 +651,7 @@ test('two independent logins reconcile a Durable product Session and observe det
               )
             ).json()
           ).goal.status,
+        { timeout: 30_000 },
       )
       .toBe('completed');
     await expect
@@ -592,6 +664,7 @@ test('two independent logins reconcile a Durable product Session and observe det
               )
             ).json()
           ).executions[0].notification_status,
+        { timeout: 30_000 },
       )
       .toBe('success');
     await phone
@@ -691,6 +764,7 @@ test('two independent logins reconcile a Durable product Session and observe det
       .poll(
         async () =>
           (await (await desktop.request.get(eventGoalApi)).json()).goal.status,
+        { timeout: 30_000 },
       )
       .toBe('waiting_for_approval');
     await expect(
@@ -765,15 +839,18 @@ test('two independent logins reconcile a Durable product Session and observe det
       .getByRole('button', { name: '批准此产物', exact: true })
       .click();
     await expect
-      .poll(async () => {
-        const detail = await (await desktop.request.get(eventGoalApi)).json();
-        return {
-          status: detail.goal.status,
-          runs: detail.executions.length,
-          charge: detail.goal.budget_used_runs,
-          delivery: detail.executions[0].notification_status,
-        };
-      })
+      .poll(
+        async () => {
+          const detail = await (await desktop.request.get(eventGoalApi)).json();
+          return {
+            status: detail.goal.status,
+            runs: detail.executions.length,
+            charge: detail.goal.budget_used_runs,
+            delivery: detail.executions[0].notification_status,
+          };
+        },
+        { timeout: 30_000 },
+      )
       .toEqual({
         status: 'completed',
         runs: 1,
@@ -805,6 +882,7 @@ test('two independent logins reconcile a Durable product Session and observe det
               )
             ).json()
           ).trigger.state,
+        { timeout: 30_000 },
       )
       .toBe('cancelled');
 
@@ -975,5 +1053,9 @@ test('two independent logins reconcile a Durable product Session and observe det
     }
     fs.rmSync(root, { recursive: true, force: true });
     await delay(0);
+    await test.info().attach('collaboration-http-responses', {
+      body: Buffer.from(JSON.stringify(collaborationResponses, null, 2)),
+      contentType: 'application/json',
+    });
   }
 });

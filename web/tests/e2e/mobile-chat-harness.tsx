@@ -6,6 +6,9 @@ import { useChatStore } from '../../src/stores/chat';
 import { useFileStore, type FileEntry } from '../../src/stores/files';
 import '../../src/styles/globals.css';
 import '../../src/styles/product.css';
+import '../../src/styles/interface.css';
+import '../../src/styles/conversation.css';
+import '../../src/styles/composer.css';
 
 const params = new URLSearchParams(window.location.search);
 const role = params.get('role') === 'member' ? 'member' : 'admin';

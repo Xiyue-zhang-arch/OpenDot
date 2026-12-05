@@ -19,9 +19,8 @@ import {
   TOPIC_ROBOT,
   type RobotMessage as DTRobotMessage,
   type DWClientDownStream,
-  EventAck,
 } from 'dingtalk-stream';
-import { storeChatMetadata, storeMessageDirect, updateChatName } from './db.js';
+import { storeChatMetadata, storeMessageDirect } from './db.js';
 import { notifyNewImMessage } from './message-notifier.js';
 import { broadcastNewMessage } from './web.js';
 import { logger } from './logger.js';

@@ -12,6 +12,7 @@ import {
 import { useChatStore } from '../../stores/chat';
 import { api } from '../../api/client';
 import { showToast } from '../../utils/toast';
+import '../../styles/message-actions.css';
 
 interface MessageContextMenuProps {
   content: string;
@@ -43,17 +44,48 @@ export function MessageContextMenu({
     if (!menu) return;
     const rect = menu.getBoundingClientRect();
     if (rect.right > window.innerWidth) {
-      menu.style.left = `${window.innerWidth - rect.width - 8}px`;
+      menu.style.left = `${Math.max(8, window.innerWidth - rect.width - 8)}px`;
+    } else if (rect.left < 8) {
+      menu.style.left = '8px';
     }
     if (rect.bottom > window.innerHeight) {
-      menu.style.top = `${position.y - rect.height - 8}px`;
+      menu.style.top = `${Math.max(8, position.y - rect.height - 8)}px`;
+    } else if (rect.top < 8) {
+      menu.style.top = '8px';
     }
     menu.querySelector<HTMLButtonElement>('button')?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (!menu.contains(document.activeElement)) return;
+      if (event.key === 'Tab') {
+        onClose();
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = [
+        ...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+      ];
+      if (!items.length) return;
+      event.preventDefault();
+      const current = items.indexOf(
+        document.activeElement as HTMLButtonElement,
+      );
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? items.length - 1
+            : event.key === 'ArrowDown'
+              ? (current + 1) % items.length
+              : (current - 1 + items.length) % items.length;
+      items[next].focus();
     };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
+    document.addEventListener('keydown', keyboard);
+    return () => document.removeEventListener('keydown', keyboard);
   }, [position, onClose]);
 
   const copyToClipboard = async (text: string) => {
@@ -135,7 +167,9 @@ export function MessageContextMenu({
     <div className="fixed inset-0 z-[60]" onClick={onClose}>
       <div
         ref={menuRef}
-        className="absolute bg-surface rounded-xl shadow-lg border border-border py-1 min-w-[160px] animate-in zoom-in-95 fade-in duration-150 select-none"
+        className="message-actions-popup absolute animate-in zoom-in-95 fade-in duration-150 select-none"
+        role="group"
+        aria-label="消息操作"
         style={{ left: position.x, top: position.y }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -174,7 +208,7 @@ export function MessageContextMenu({
         )}
         <button
           onClick={handleCopyText}
-          className="group/item w-full flex items-center gap-3 mx-1 px-3 py-2.5 text-sm text-foreground rounded-lg hover:bg-foreground/10 active:bg-foreground/15 transition-colors"
+          className="group/item flex min-h-11 w-full items-center gap-3 px-4 text-sm text-foreground hover:bg-foreground/10 active:bg-foreground/15 transition-colors"
         >
           <Copy className="w-4 h-4 text-muted-foreground group-hover/item:text-primary transition-colors" />
           复制文本
@@ -182,7 +216,7 @@ export function MessageContextMenu({
         <div className="mx-3 my-0.5 border-t border-border" />
         <button
           onClick={handleCopyMarkdown}
-          className="group/item w-full flex items-center gap-3 mx-1 px-3 py-2.5 text-sm text-foreground rounded-lg hover:bg-foreground/10 active:bg-foreground/15 transition-colors"
+          className="group/item flex min-h-11 w-full items-center gap-3 px-4 text-sm text-foreground hover:bg-foreground/10 active:bg-foreground/15 transition-colors"
         >
           <FileText className="w-4 h-4 text-muted-foreground group-hover/item:text-primary transition-colors" />
           复制 Markdown
@@ -195,7 +229,7 @@ export function MessageContextMenu({
                 onShareImage();
                 onClose();
               }}
-              className="group/item w-full flex items-center gap-3 mx-1 px-3 py-2.5 text-sm text-foreground rounded-lg hover:bg-foreground/10 active:bg-foreground/15 transition-colors"
+              className="group/item flex min-h-11 w-full items-center gap-3 px-4 text-sm text-foreground hover:bg-foreground/10 active:bg-foreground/15 transition-colors"
             >
               <ImageDown className="w-4 h-4 text-muted-foreground group-hover/item:text-primary transition-colors" />
               生成分享图片
@@ -207,7 +241,7 @@ export function MessageContextMenu({
             <div className="mx-3 my-0.5 border-t border-border" />
             <button
               onClick={handleDelete}
-              className={`group/item w-full flex items-center gap-3 mx-1 px-3 py-2.5 text-sm rounded-lg transition-colors ${
+              className={`group/item flex min-h-11 w-full items-center gap-3 px-4 text-sm transition-colors ${
                 confirmDelete
                   ? 'text-red-400 bg-red-500/20 hover:bg-red-500/30'
                   : 'text-red-400 hover:bg-foreground/10 hover:text-red-500 active:bg-foreground/15'

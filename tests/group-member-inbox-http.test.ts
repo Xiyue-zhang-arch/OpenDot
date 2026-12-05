@@ -252,6 +252,7 @@ test('two freshly selected Dots exchange native inputs while the sender is unfin
     MINICLAW_GROUP_MEMBER_INBOX: 'true',
   });
   let storage: Database.Database | undefined;
+  let proofRunId: string | undefined;
   try {
     const { groupId, people } = await freshMemberGroup(f);
     let snapshot = await f.snapshot(groupId);
@@ -337,13 +338,14 @@ test('two freshly selected Dots exchange native inputs while the sender is unfin
       );
     });
     const run = snapshot.discussion!.run!;
+    proofRunId = run.id;
     expect(run.execution_contract).toBe('member-inbox-v1');
     expect(run.status).toBe('running');
     const a = storage
       .prepare(
-        'SELECT session_id FROM bot_group_member_leases WHERE run_id=? AND profile_id=?',
+        'SELECT id,session_id FROM bot_group_member_leases WHERE run_id=? AND profile_id=?',
       )
-      .get(run.id, people[0].id) as { session_id: string };
+      .get(run.id, people[0].id) as { id: string; session_id: string };
     const original = storage
       .prepare(
         "SELECT * FROM bot_group_member_inputs WHERE run_id=? AND kind='root'",
@@ -361,12 +363,24 @@ test('two freshly selected Dots exchange native inputs while the sender is unfin
       }),
     );
     await waitFor(() => {
-      const control = storage!
+      const ready = storage!
         .prepare(
-          "SELECT input_id FROM bot_group_member_inputs WHERE run_id=? AND kind='control'",
+          `SELECT i.kind,p.state,p.submission_id FROM bot_group_member_inputs i
+        JOIN product_session_inputs p ON p.id=i.input_id
+        WHERE i.run_id=? AND i.session_id=? AND i.kind IN ('reply','control')`,
         )
-        .get(run.id) as any;
-      return !!control?.input_id;
+        .all(run.id, a.session_id) as Array<{
+        kind: string;
+        state: string;
+        submission_id: number | null;
+      }>;
+      return (
+        ready.length === 2 &&
+        new Set(ready.map((row) => row.kind)).size === 2 &&
+        ready.every(
+          (row) => row.state === 'submitted' && row.submission_id !== null,
+        )
+      );
     });
     expect(f.held.size).toBe(1);
     f.release({ tool: { name: 'read_group_context', arguments: {} } });
@@ -403,7 +417,16 @@ test('two freshly selected Dots exchange native inputs while the sender is unfin
       )
       .all(run.id) as any[];
     expect(dispatches).toHaveLength(4);
-    const aDispatches = dispatches.filter((d) => d.session_id === a.session_id);
+    const aDispatches = dispatches
+      .filter((d) => d.lease_id === a.id)
+      .sort((left, right) => left.ordinal - right.ordinal);
+    recordProof('unfinished-sender-reply-and-correction', f, storage, run.id, {
+      assertion_dispatches: aDispatches,
+    });
+    expect(aDispatches.map((d) => d.ordinal)).toEqual([1, 2, 3]);
+    expect(
+      aDispatches.every((d) => d.native_task_id > 0 && d.native_attempt > 0),
+    ).toBe(true);
     expect(aDispatches[2].native_task_id).not.toBe(
       aDispatches[0].native_task_id,
     );
@@ -427,8 +450,19 @@ test('two freshly selected Dots exchange native inputs while the sender is unfin
     await f.snapshot(groupId);
     await f.snapshot(groupId);
     expect(f.requests).toHaveLength(callCount);
-    recordProof('unfinished-sender-reply-and-correction', f, storage, run.id);
   } catch (error) {
+    if (storage && proofRunId) {
+      try {
+        recordProof(
+          'failure-unfinished-sender-reply-and-correction',
+          f,
+          storage,
+          proofRunId,
+        );
+      } catch {
+        /* Preserve the original test failure. */
+      }
+    }
     // Entirely synthetic, isolated fixture diagnostics; no user runtime data.
     console.error(f.diagnostics());
     throw error;

@@ -23,7 +23,12 @@ import {
   AlertCircle,
   Copy,
 } from 'lucide-react';
-import { useFileStore, FileEntry, toBase64Url } from '../../stores/files';
+import {
+  useFileStore,
+  FileEntry,
+  toBase64Url,
+  fileListingKey,
+} from '../../stores/files';
 import { useChatStore } from '../../stores/chat';
 import { useAuthStore } from '../../stores/auth';
 import { useScrollIsolation } from '../../hooks/useScrollIsolation';
@@ -48,6 +53,7 @@ import { FileUploadZone } from './FileUploadZone';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { PreviewDialog } from './PreviewDialog';
 import { ScrollEdgeAffordance } from '../common/ScrollEdgeAffordance';
+import '../../styles/file-panel.css';
 
 interface FilePanelProps {
   groupJid: string;
@@ -228,7 +234,7 @@ function MediaOverlay({
       className="left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2"
     >
       <button
-        className="fixed top-4 right-4 text-white/70 hover:text-white transition-colors p-2 cursor-pointer z-10"
+        className="workspace-file-preview-close workspace-file-media-close fixed top-4 right-4 text-white/70 hover:text-white transition-colors p-2 cursor-pointer z-10"
         onClick={onClose}
         aria-label="关闭预览"
       >
@@ -327,9 +333,9 @@ function TextEditor({
       overlayClassName="bg-black/50"
       className="left-1/2 top-1/2 h-[85vh] w-[calc(100vw-1.5rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 supports-[height:100dvh]:h-[85dvh]"
     >
-      <div className="bg-surface rounded-xl shadow-xl w-full h-full flex flex-col animate-in zoom-in-95 duration-200">
+      <div className="workspace-file-document bg-surface rounded-xl shadow-xl w-full h-full flex flex-col animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
+        <div className="workspace-file-document-toolbar flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <FileIcon name={file.name} />
             <span className="font-medium text-foreground text-sm truncate">
@@ -349,7 +355,7 @@ function TextEditor({
             </Button>
             <button
               onClick={onClose}
-              className="text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted cursor-pointer"
+              className="workspace-file-preview-close text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted cursor-pointer"
               aria-label="关闭编辑器"
             >
               <X className="w-5 h-5" />
@@ -377,7 +383,7 @@ function TextEditor({
         </div>
 
         {/* Footer hint */}
-        <div className="px-4 py-2 border-t border-border text-xs text-muted-foreground flex-shrink-0">
+        <div className="workspace-file-document-hint px-4 py-2 border-t border-border text-xs text-muted-foreground flex-shrink-0">
           Ctrl/Cmd+S 保存 · Esc 关闭
         </div>
       </div>
@@ -469,9 +475,9 @@ function MarkdownFileViewer({
       overlayClassName="bg-black/50"
       className="inset-0 h-[100dvh] w-screen sm:left-1/2 sm:top-1/2 sm:h-[90vh] sm:w-[calc(100vw-2rem)] sm:max-w-4xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:supports-[height:100dvh]:h-[90dvh]"
     >
-      <div className="bg-surface w-full h-full sm:rounded-xl sm:shadow-xl flex flex-col sm:animate-in sm:zoom-in-95 sm:duration-200">
+      <div className="workspace-file-document bg-surface w-full h-full sm:rounded-xl sm:shadow-xl flex flex-col sm:animate-in sm:zoom-in-95 sm:duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 border-b border-border flex-shrink-0">
+        <div className="workspace-file-document-toolbar flex items-center justify-between px-3 sm:px-4 py-2.5 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <FileIcon name={file.name} />
             <span className="font-medium text-foreground text-sm truncate">
@@ -485,10 +491,11 @@ function MarkdownFileViewer({
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
             {/* Mode toggle */}
-            <div className="flex items-center bg-muted rounded-lg p-0.5">
+            <div className="workspace-file-mode-switch flex items-center bg-muted rounded-lg p-0.5">
               <button
                 onClick={switchToPreview}
                 aria-label="预览"
+                aria-pressed={mode === 'preview'}
                 className={`flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md text-xs font-medium transition-colors touch-manipulation ${
                   mode === 'preview'
                     ? 'bg-background text-foreground shadow-sm'
@@ -501,6 +508,7 @@ function MarkdownFileViewer({
               <button
                 onClick={switchToEdit}
                 aria-label="编辑"
+                aria-pressed={mode === 'edit'}
                 className={`flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md text-xs font-medium transition-colors touch-manipulation ${
                   mode === 'edit'
                     ? 'bg-background text-foreground shadow-sm'
@@ -525,7 +533,7 @@ function MarkdownFileViewer({
             )}
             <button
               onClick={onClose}
-              className="text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted touch-manipulation"
+              className="workspace-file-preview-close text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted touch-manipulation"
               aria-label="关闭"
             >
               <X className="w-5 h-5" />
@@ -576,7 +584,7 @@ function MarkdownFileViewer({
         </div>
 
         {/* Footer */}
-        <div className="px-3 sm:px-4 py-1.5 border-t border-border text-xs text-muted-foreground flex-shrink-0">
+        <div className="workspace-file-document-hint px-3 sm:px-4 py-1.5 border-t border-border text-xs text-muted-foreground flex-shrink-0">
           {mode === 'edit'
             ? 'Ctrl/Cmd+S 保存 · Esc 关闭'
             : '点击「编辑」修改内容 · Esc 关闭'}
@@ -693,7 +701,7 @@ function AudioPreview({
           </div>
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground transition-colors p-2 cursor-pointer"
+            className="workspace-file-preview-close text-muted-foreground hover:text-foreground transition-colors p-2 cursor-pointer"
             aria-label="关闭"
           >
             <X className="w-5 h-5" />
@@ -758,9 +766,9 @@ function GenericTextPreview({
       overlayClassName="bg-black/50"
       className="left-1/2 top-1/2 h-[85vh] w-[calc(100vw-1.5rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 supports-[height:100dvh]:h-[85dvh]"
     >
-      <div className="bg-surface rounded-xl shadow-xl w-full h-full flex flex-col animate-in zoom-in-95 duration-200">
+      <div className="workspace-file-document bg-surface rounded-xl shadow-xl w-full h-full flex flex-col animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
+        <div className="workspace-file-document-toolbar flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <FileIcon name={file.name} />
             <span className="font-medium text-foreground text-sm truncate">
@@ -769,7 +777,7 @@ function GenericTextPreview({
           </div>
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted cursor-pointer"
+            className="workspace-file-preview-close text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted cursor-pointer"
             aria-label="关闭预览"
           >
             <X className="w-5 h-5" />
@@ -802,7 +810,7 @@ function GenericTextPreview({
         </div>
 
         {/* Footer hint */}
-        <div className="px-4 py-2 border-t border-border text-xs text-muted-foreground flex-shrink-0">
+        <div className="workspace-file-document-hint px-4 py-2 border-t border-border text-xs text-muted-foreground flex-shrink-0">
           Esc 关闭
         </div>
       </div>
@@ -816,7 +824,7 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
   const {
     files,
     currentPath,
-    loading,
+    listings,
     loadFiles,
     deleteFile,
     createDirectory,
@@ -841,19 +849,23 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
   const [preview, setPreview] = useState<PreviewState>(null);
 
   const isStreaming = useChatStore((s) => !!s.streaming[groupJid]);
+  const ownerId = useAuthStore((s) => s.user?.id ?? null);
   const canOpenLocalFolder = useAuthStore((s) => s.user?.role === 'admin');
   const prevStreamingRef = useRef(false);
   const fileListScrollRef = useRef<HTMLDivElement>(null);
 
   const fileList = files[groupJid] || [];
   const currentDir = currentPath[groupJid] || '';
+  const listing = listings[fileListingKey(ownerId, groupJid, currentDir)];
+  const loading = listing?.loading ?? !files[groupJid];
+  const listingError = listing?.error ?? null;
 
   useEffect(() => {
     if (groupJid) {
       loadFiles(groupJid);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupJid]);
+  }, [groupJid, ownerId, loadFiles]);
 
   // Agent 运行期间定时刷新文件列表；结束时做最终刷新
   useEffect(() => {
@@ -1008,13 +1020,14 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
   };
 
   return (
-    <div className="w-full h-full border-l border-border bg-background flex flex-col">
+    <div className="workspace-file-panel w-full h-full border-l border-border bg-background flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <h3 className="font-semibold text-foreground text-sm">
+      <div className="workspace-file-toolbar flex items-center justify-between px-4 py-3 border-b border-border">
+        <h3 className="workspace-file-title font-semibold text-foreground text-sm">
+          <FolderOpen size={16} aria-hidden="true" />
           当前上下文文件
         </h3>
-        <div className="flex items-center gap-1">
+        <div className="workspace-file-toolbar-actions flex items-center gap-1">
           {canOpenLocalFolder && (
             <button
               onClick={handleOpenLocalFolder}
@@ -1051,10 +1064,15 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
       </div>
 
       {/* Breadcrumb */}
-      <div className="px-4 py-2 border-b border-border bg-muted">
+      <div
+        className="workspace-file-breadcrumb px-4 py-2 border-b border-border bg-muted"
+        role="navigation"
+        aria-label="文件路径"
+      >
         <div className="flex items-center gap-1 text-sm overflow-x-auto">
           <button
             onClick={() => handleNavigate(-1)}
+            aria-current={!breadcrumbs.length ? 'location' : undefined}
             className="text-primary hover:underline whitespace-nowrap cursor-pointer"
           >
             根目录
@@ -1064,6 +1082,9 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
               <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <button
                 onClick={() => handleNavigate(index)}
+                aria-current={
+                  index === breadcrumbs.length - 1 ? 'location' : undefined
+                }
                 className="text-primary hover:underline whitespace-nowrap cursor-pointer"
               >
                 {crumb}
@@ -1074,8 +1095,38 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
       </div>
 
       {openDirError && (
-        <div className="px-4 py-2 border-b border-red-100 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs text-red-600 dark:text-red-400">
+        <div
+          role="alert"
+          className="workspace-file-error px-4 py-2 border-b border-red-100 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs text-red-600 dark:text-red-400"
+        >
+          <AlertCircle size={15} aria-hidden="true" />
           {openDirError}
+        </div>
+      )}
+
+      {listingError && (
+        <div
+          className="workspace-file-error workspace-file-load-error"
+          role="alert"
+          data-listing-state="error"
+        >
+          <AlertCircle size={16} aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p>
+              {fileList.length
+                ? '文件列表未更新，暂时显示上次结果。'
+                : '文件列表加载失败，请重试。'}
+            </p>
+            <button
+              type="button"
+              className="workspace-file-retry"
+              aria-label="重试加载文件列表"
+              onClick={handleRefresh}
+              disabled={loading}
+            >
+              重新加载
+            </button>
+          </div>
         </div>
       )}
 
@@ -1083,26 +1134,44 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
       <div className="relative min-h-0 flex-1">
         <div
           ref={fileListScrollRef}
-          className="hc-scroll-pane h-full overflow-y-auto px-2 py-2"
+          className="workspace-file-list hc-scroll-pane h-full overflow-y-auto px-2 py-2"
           data-testid="file-list-scroll"
+          aria-busy={loading}
         >
           {loading && fileList.length === 0 ? (
-            <div className="flex items-center justify-center h-32">
+            <div className="workspace-file-state" role="status">
+              <Loader2
+                className="workspace-file-state-icon animate-spin"
+                aria-hidden="true"
+              />
               <p className="text-sm text-muted-foreground">加载中...</p>
             </div>
+          ) : listingError && sortedFiles.length === 0 ? (
+            <div className="workspace-file-state">
+              <span className="workspace-file-empty-icon" aria-hidden="true">
+                <AlertCircle size={27} />
+              </span>
+              <p className="workspace-file-empty-title">暂时无法显示文件</p>
+            </div>
           ) : sortedFiles.length === 0 ? (
-            <div className="flex items-center justify-center h-32">
-              <p className="text-sm text-muted-foreground">暂无文件</p>
+            <div className="workspace-file-state">
+              <span className="workspace-file-empty-icon" aria-hidden="true">
+                <FolderOpen size={27} />
+              </span>
+              <p className="workspace-file-empty-title">暂无文件</p>
+              <p className="workspace-file-empty-description">
+                上传文件，或切换文件夹查看。
+              </p>
             </div>
           ) : (
-            <div className="space-y-0.5">
+            <div className="workspace-file-items space-y-0.5">
               {sortedFiles.map((item) => {
                 const clickable =
                   item.type === 'directory' ||
                   isPreviewableFile(item.name, !!item.isSystem);
                 const summary = (
                   <>
-                    <div className="flex-shrink-0 w-5 flex items-center justify-center">
+                    <div className="workspace-file-summary-icon flex-shrink-0 w-5 flex items-center justify-center">
                       {item.type === 'directory' ? (
                         <Folder className="w-4.5 h-4.5 text-primary" />
                       ) : (
@@ -1112,7 +1181,7 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={`text-sm truncate ${
+                          className={`workspace-file-name text-sm truncate ${
                             item.isSystem
                               ? 'text-muted-foreground'
                               : 'text-foreground'
@@ -1123,7 +1192,7 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                         {item.isSystem && <Badge variant="neutral">系统</Badge>}
                       </div>
                       {item.type === 'file' && (
-                        <p className="text-[11px] text-muted-foreground leading-tight">
+                        <p className="workspace-file-meta text-[11px] text-muted-foreground leading-tight">
                           {formatSize(item.size)}
                         </p>
                       )}
@@ -1133,7 +1202,9 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                 return (
                   <div
                     key={item.path}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors ${
+                    data-selected={preview?.file.path === item.path}
+                    data-system-file={!!item.isSystem}
+                    className={`workspace-file-row flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors ${
                       clickable
                         ? 'hover:bg-muted'
                         : item.isSystem
@@ -1145,25 +1216,26 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                       <button
                         type="button"
                         onClick={() => handleItemClick(item)}
-                        className="flex min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                        className="workspace-file-open flex min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                        title={item.name}
                       >
                         {summary}
                       </button>
                     ) : (
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <div className="workspace-file-summary flex min-w-0 flex-1 items-center gap-2">
                         {summary}
                       </div>
                     )}
 
                     {/* Actions */}
-                    <div className="flex-shrink-0 flex items-center gap-0.5">
+                    <div className="workspace-file-actions flex-shrink-0 flex items-center gap-0.5">
                       {/* Copy absolute path (always available) */}
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           handleCopyPath(item);
                         }}
-                        className="p-2.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                        className="workspace-file-action p-2.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                         title={
                           item.absolutePath
                             ? `复制路径：${item.absolutePath}`
@@ -1182,7 +1254,7 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                               e.stopPropagation();
                               setPreview({ kind: 'edit', file: item });
                             }}
-                            className="p-2.5 rounded hover:bg-brand-100 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                            className="workspace-file-action p-2.5 rounded hover:bg-brand-100 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
                             title="编辑"
                             aria-label="编辑文件"
                           >
@@ -1195,7 +1267,7 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                             e.stopPropagation();
                             handleDownload(item);
                           }}
-                          className="p-2.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                          className="workspace-file-action p-2.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                           title="下载"
                           aria-label="下载文件"
                         >
@@ -1208,7 +1280,7 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
                             e.stopPropagation();
                             handleDeleteClick(item);
                           }}
-                          className="p-2.5 rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                          className="workspace-file-action workspace-file-delete p-2.5 rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
                           title="删除"
                           aria-label="删除文件"
                         >
@@ -1226,17 +1298,19 @@ export function FilePanel({ groupJid, onClose }: FilePanelProps) {
       </div>
 
       {/* Footer */}
-      <div className="p-3 border-t border-border space-y-2">
+      <div className="workspace-file-footer p-3 border-t border-border space-y-2">
         <Button
           variant="outline"
           size="sm"
           onClick={handleCreateDir}
-          className="w-full"
+          className="workspace-file-create w-full"
         >
           <FolderPlus className="w-4 h-4" />
           新建文件夹
         </Button>
-        <FileUploadZone groupJid={groupJid} />
+        <div className="workspace-file-upload">
+          <FileUploadZone groupJid={groupJid} />
+        </div>
       </div>
 
       {/* Create Directory Dialog */}

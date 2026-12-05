@@ -40,12 +40,16 @@ export function MessageDetailsSheet({
           returnFocus
             ? (event) => {
                 event.preventDefault();
-                returnFocus.current?.focus();
+                requestAnimationFrame(() => {
+                  if (returnFocus.current?.isConnected) {
+                    returnFocus.current.focus({ preventScroll: true });
+                  }
+                });
               }
             : undefined
         }
       >
-        <SheetHeader>
+        <SheetHeader className="pr-14">
           <SheetTitle>消息详情</SheetTitle>
           <SheetDescription>查看这条消息的完整时间与来源。</SheetDescription>
         </SheetHeader>

@@ -1,4 +1,13 @@
+import {
+  goalCollaborationRoots,
+  listGoalCollaborationCancellations,
+  reserveGoalCollaborationCancellation,
+  recordGoalSessionStop,
+  revokeGoalCollaborationBindings,
+  stopGoalCollaborationTrees,
+} from '../personal-agent/collaboration/bridge-runtime.js';
 import { canExecuteOnHost } from '../host-execution-policy.js';
+import { isRoutineTask } from '../personal-agent/routines/routine-confirm-store.js';
 import { createHash } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z, ZodError } from 'zod';
@@ -226,6 +235,16 @@ routes.get('/:id', (c) => {
       .slice(0, 100),
     activity: listPersonalGoalEvents(goal.owner_user_id, goal.id),
     evidence: listGoalExecutionEvidence(goal.owner_user_id, goal.id),
+    collaboration_cancellation: listGoalCollaborationCancellations(
+      goal.id,
+      goal.owner_user_id,
+    ).map((intent) => ({
+      rootSessionId: intent.root_session_id,
+      requestId: intent.request_id,
+      stopId: intent.stop_id,
+      state: intent.state,
+      goalStopState: intent.goal_stop_state,
+    })),
     device_evidence: listGoalDeviceEvidence(goal.owner_user_id, goal.id),
     ...(goal.team ? { team_steps: goalTeamStepViews(goal.id) } : {}),
   });
@@ -239,6 +258,27 @@ routes.patch('/:id', async (c) => {
     const active = tasks
       .map((task) => getActiveTaskRunForTask(task.id))
       .filter((run) => !!run);
+    if (
+      goal.status === 'paused' &&
+      ['pending', 'running'].includes(input.status ?? '') &&
+      tasks.some(
+        (task) =>
+          task.status === 'active' &&
+          task.next_run &&
+          isRoutineTask(task.id) &&
+          (!Number.isFinite(Date.parse(task.next_run)) ||
+            Date.parse(task.next_run) <= Date.now()),
+      )
+    ) {
+      return c.json(
+        {
+          error:
+            'The Routine schedule has expired while paused; update its schedule before resuming.',
+          code: 'ROUTINE_SCHEDULE_EXPIRED',
+        },
+        409,
+      );
+    }
     if (
       input.status &&
       !['pending', 'running', 'paused', 'completed', 'cancelled'].includes(
@@ -299,6 +339,84 @@ routes.patch('/:id', async (c) => {
         },
         409,
       );
+    const existingCancelIntents = listGoalCollaborationCancellations(
+      goal.id,
+      user.id,
+    );
+    if (
+      input.status === 'cancelled' &&
+      (goalCollaborationRoots(goal.id, user.id).length ||
+        existingCancelIntents.length)
+    ) {
+      let updated: PersonalGoal;
+      if (goal.status === 'cancelled') {
+        const allowedRevision =
+          input.expected_revision === goal.revision ||
+          existingCancelIntents.some(
+            (intent) =>
+              intent.original_goal_revision === input.expected_revision,
+          );
+        const retryOnly = Object.entries(input).every(
+          ([key, value]) =>
+            ['status', 'expected_revision'].includes(key) ||
+            value === undefined,
+        );
+        if (!allowedRevision || !retryOnly)
+          return c.json({ error: 'Goal cancellation revision changed' }, 409);
+        updated = goal;
+      } else {
+        // Goal cancellation and immutable cascade intents commit atomically in
+        // the existing Goal transaction, before any asynchronous stop work.
+        updated = patchPersonalGoal(user.id, goal.id, input, () =>
+          reserveGoalCollaborationCancellation(goal.id, user.id, goal.revision),
+        );
+      }
+      // Starting the async Stop call fences the tree before its first await.
+      const treeStops = stopGoalCollaborationTrees(goal.id, user.id).catch(
+        () => null,
+      );
+      let goalStop: 'stopped' | 'uncertain' = 'stopped';
+      if (
+        !existingCancelIntents.length ||
+        existingCancelIntents.some(
+          (intent) => intent.goal_stop_state !== 'stopped',
+        )
+      ) {
+        for (const run of active) {
+          try {
+            if (!getWebDeps()?.cancelTaskRun?.(run.id).success)
+              goalStop = 'uncertain';
+          } catch {
+            goalStop = 'uncertain';
+          }
+        }
+        try {
+          await getProductRuntimeService().stopSession(
+            goal.session_id,
+            user.id,
+          );
+        } catch {
+          goalStop = 'uncertain';
+        }
+      }
+      recordGoalSessionStop(goal.id, user.id, goalStop);
+      const collaborationStops = await treeStops;
+      const pending =
+        goalStop !== 'stopped' ||
+        !collaborationStops ||
+        collaborationStops.some((receipt) => receipt.state !== 'stopped');
+      if (!pending) revokeGoalCollaborationBindings(goal.id, user.id);
+      notifyTaskSchedulerChanged();
+      return c.json(
+        {
+          goal: updated,
+          goal_stop: goalStop,
+          collaboration_stops: collaborationStops ?? [],
+          ...(pending ? { code: 'GOAL_COLLABORATION_STOP_PENDING' } : {}),
+        },
+        pending ? 202 : 200,
+      );
+    }
     const updated = patchPersonalGoal(user.id, goal.id, input);
     if (input.status === 'paused')
       await getProductRuntimeService().suspendGoalSession(goal.session_id);
@@ -309,7 +427,8 @@ routes.patch('/:id', async (c) => {
     if (
       ['pending', 'running'].includes(input.status ?? '') &&
       !active.length &&
-      tasks[0]
+      tasks[0] &&
+      !isRoutineTask(tasks[0].id)
     )
       getWebDeps()?.triggerTaskRun?.(
         tasks[0].id,

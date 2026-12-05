@@ -1,20 +1,35 @@
 // Build from Git HEAD; evaluate in a disposable container with no host mounts or network.
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { suites } from './cases.mjs';
+import { DATASET_VERSION, suites, summarizeTotals } from './cases.mjs';
+import { render } from './rakazo/report.mjs';
+
+function parseCliArgs(argv) {
+  const usage =
+    'Usage: node scripts/evaluation/run-container-regression.mjs /absolute/path/to/new-report.json [--html /absolute/path/to/new-report.html]';
+  const args = argv.slice(2);
+  if (args.length !== 1 && args.length !== 3) throw new Error(usage);
+  const output = args[0];
+  if (!output || output.startsWith('-') || !path.isAbsolute(output))
+    throw new Error(usage);
+  let htmlOutput = null;
+  if (args.length === 3) {
+    if (args[1] !== '--html' || !path.isAbsolute(args[2]))
+      throw new Error(usage);
+    htmlOutput = args[2];
+  }
+  return { output, htmlOutput };
+}
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
 );
-const output = process.argv[2];
-if (!output || !path.isAbsolute(output) || process.argv.length !== 3)
-  throw new Error(
-    'Usage: node scripts/evaluation/run-container-regression.mjs /absolute/path/to/new-report.json',
-  );
+const { output, htmlOutput } = parseCliArgs(process.argv);
 const cmd = (command, args, options = {}) =>
   spawnSync(command, args, {
     cwd: root,
@@ -122,17 +137,37 @@ try {
     !/^[a-f0-9]{64}$/.test(result.datasetDigest)
   )
     throw new Error('Malformed isolated evaluation report');
+  const aggregate = summarizeTotals(result.cases);
   const report = {
     format: 'opendot-container-regression-v2',
+    datasetVersion: result.datasetVersion ?? DATASET_VERSION,
     revision,
     datasetDigest: result.datasetDigest,
     datasetDigestScope: 'declared-fixture-files-and-required-assertions',
     createdAt: new Date().toISOString(),
     model: 'synthetic-loopback-fixture',
+    environment: result.environment ?? {
+      model: 'synthetic-model',
+      runtime: 'docker',
+      device: 'none',
+      nodeVersion: process.version,
+      platform: process.platform,
+      arch: process.arch,
+    },
     repetitions: 1,
     externalNetworkSandbox: 'docker-network-none',
     hostMounts: false,
     coverage: 'fixture-regression-only',
+    totals: result.totals ?? {
+      suitesTotal: aggregate.suitesTotal,
+      suitesPassed: aggregate.suitesPassed,
+      suitesFailed: aggregate.suitesFailed,
+      testsPassed: aggregate.testsPassed,
+      testsFailed: aggregate.testsFailed,
+      testsSkipped: aggregate.testsSkipped,
+    },
+    telemetry: result.telemetry ?? aggregate.telemetry,
+    artifactDigests: result.artifactDigests ?? null,
     limitations: [
       'Image build downloads locked dependencies before the isolated run.',
       'No live provider, Mem0, device, Cloud or judge is exercised.',
@@ -140,10 +175,20 @@ try {
     ],
     cases: result.cases,
   };
-  writeFileSync(output, JSON.stringify(report, null, 2) + '\n', {
+  const serialized = JSON.stringify(report, null, 2) + '\n';
+  writeFileSync(output, serialized, {
     flag: 'wx',
     mode: 0o600,
   });
+  if (htmlOutput) {
+    const reportJsonSha256 = createHash('sha256')
+      .update(serialized)
+      .digest('hex');
+    writeFileSync(htmlOutput, render(report, revision, { reportJsonSha256 }), {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  }
   if (run.status !== 0 || result.cases.some((item) => item.status !== 'passed'))
     process.exitCode = 1;
 } finally {

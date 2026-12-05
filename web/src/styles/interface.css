@@ -1,0 +1,111 @@
+/* Loaded with the application shell, never by a particular resource route. */
+:root {
+  --font-interface:
+    'DM Sans', 'Alibaba PuHuiTi 3', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --nav-item-height: 44px;
+  --nav-item-radius: 9px;
+  --nav-item-font-size: 14px;
+  --nav-item-weight: 400;
+  --nav-item-active-weight: 600;
+  --nav-item-icon-size: 18px;
+  --nav-item-icon-stroke: 1.8;
+}
+
+/* Reading preferences belong to answers and code; app controls remain uniform.
+   This also takes precedence over the legacy anthropic button-only override. */
+html .product-shell,
+html
+  .product-shell
+  :is(button, input, select, textarea):not(.font-mono):not(.font-serif),
+html [data-slot='popover-content'],
+html [data-slot='dialog-content'],
+html [data-slot='sheet-content'] {
+  font-family: var(--font-interface);
+}
+html [data-slot='popover-content'] :is(button, input, select):not(.font-mono),
+html [data-slot='dialog-content'] :is(button, input, select):not(.font-mono),
+html [data-slot='sheet-content'] :is(button, input, select):not(.font-mono) {
+  font-family: var(--font-interface);
+}
+
+.product-shell .product-sidebar-nav,
+.product-shell .product-sidebar-nav .product-nav-link {
+  font-family: var(--font-interface);
+}
+.product-shell .product-sidebar-nav .product-nav-link {
+  min-height: var(--nav-item-height);
+  margin-block: 1px;
+  padding: 9px 10px;
+  gap: 11px;
+  border-radius: var(--nav-item-radius);
+  font-size: var(--nav-item-font-size);
+  font-weight: var(--nav-item-weight);
+  line-height: 1.45;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.product-shell
+  .product-sidebar-nav
+  .product-nav-link
+  :is(.nav-label, .sidebar-polish-dot-name) {
+  font-family: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.product-shell .product-sidebar-nav .product-nav-link > svg {
+  width: var(--nav-item-icon-size);
+  height: var(--nav-item-icon-size);
+  stroke-width: var(--nav-item-icon-stroke);
+}
+.product-shell .product-sidebar-nav .product-nav-link:hover {
+  background: var(--sidebar-accent);
+  color: var(--fg);
+}
+.product-shell .product-sidebar-nav .product-nav-link[aria-current='page'] {
+  color: var(--accent);
+  background: var(--brand-50);
+  font-weight: var(--nav-item-active-weight);
+}
+.product-shell .product-sidebar-nav .product-nav-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.product-shell .product-sidebar-nav.is-rail .product-nav-link {
+  width: 44px;
+  padding: 8px;
+  justify-content: center;
+}
+
+.product-shell .product-bottom-nav :is(a, button) {
+  font-family: var(--font-interface);
+  font-size: 12px;
+  font-weight: var(--nav-item-weight);
+  line-height: 18px;
+  letter-spacing: normal;
+}
+.product-shell .product-bottom-nav .leading-tight {
+  font-family: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.product-shell .product-bottom-nav :is(a, button)[aria-current='page'] {
+  font-weight: var(--nav-item-active-weight);
+  color: var(--accent);
+}
+.product-shell .product-bottom-nav :is(a, button) > svg {
+  stroke-width: var(--nav-item-icon-stroke);
+}
+.product-shell .product-page-title {
+  font-family: var(--font-interface);
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+@media (max-width: 767px) {
+  .product-shell .product-page-title {
+    font-size: 24px;
+  }
+}

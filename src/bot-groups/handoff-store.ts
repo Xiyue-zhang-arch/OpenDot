@@ -1461,8 +1461,11 @@ export function canonicalHandoffMentions(
     if (!match) break;
     const matches = candidates.filter(
       (profile) =>
-        (profile.is_default ? 'Chief' : profile.name).toLowerCase() ===
-        match[1].toLowerCase(),
+        // Group snapshots and the mention composer expose the current Profile
+        // name. Chief remains an alias only for the default Dot; collisions
+        // still fail the unique-recipient check below.
+        profile.name.toLowerCase() === match[1].toLowerCase() ||
+        (profile.is_default && match[1].toLowerCase() === 'chief'),
     );
     if (matches.length !== 1)
       throw new BotGroupError('BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS', 400);

@@ -311,6 +311,7 @@ test.each([
     expect(command.pending).toBeNull();
     expect(command.busy).toBe(false);
     expect(command.error).toContain(message);
+    expect(command.errorCode).toBe(code);
     mocks.fetch.mockImplementation(
       async (_url: string, options: { headers: Record<string, string> }) => ({
         receipt: {
@@ -328,5 +329,108 @@ test.each([
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(command.pending).toBeNull();
     expect(command.error).toBe('');
+    expect(command.errorCode).toBeNull();
+  },
+);
+
+test('configuration error codes do not survive an uncertain write or account change', async () => {
+  mocks.fetch.mockRejectedValue({
+    status: 409,
+    body: { code: 'BOT_HANDOFF_RUNTIME_CONFIGURATION_UNAVAILABLE' },
+  });
+  await act(async () => {
+    await command.submit('/api/bot-groups/group/messages', 'POST', {
+      content: 'Check configuration',
+    });
+  });
+  expect(command.errorCode).toBe(
+    'BOT_HANDOFF_RUNTIME_CONFIGURATION_UNAVAILABLE',
+  );
+
+  mocks.fetch.mockRejectedValue({ status: 0, message: 'Lost acknowledgement' });
+  await act(async () => {
+    await command.submit('/api/bot-groups/group/messages', 'POST', {
+      content: 'Retry after correcting configuration',
+    });
+  });
+  expect(command.pending).not.toBeNull();
+  expect(command.errorCode).toBeNull();
+  expect(command.error).toContain('尚未确认');
+
+  await act(async () => {
+    mocks.owner = 'bob';
+    root.render(createElement(Probe));
+  });
+  expect(command.pending).toBeNull();
+  expect(command.errorCode).toBeNull();
+  expect(command.error).toBe('');
+  expect(mocks.fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ['BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS', '请使用 @ 菜单选择'],
+  ['BOT_HANDOFF_MENTION_CONFLICT', '正文中的 @ 名称与已选 Dot 不一致'],
+  ['BOT_HANDOFF_FANOUT_LIMIT', '数量超过当前模式上限'],
+  ['BOT_GROUP_MENTION_UNAVAILABLE', '请刷新群聊后重新选择'],
+])(
+  'confirmed mention rejection %s preserves the unsent content and permits a corrected submission',
+  async (code, message) => {
+    const body = {
+      content: '@Mydot 请安排今天的任务',
+      mentions: ['1d6a5aa4-c797-4d13-8c7f-b88380d49eeb'],
+    };
+    mocks.fetch.mockRejectedValue({ status: 400, body: { code } });
+    let rejected: Awaited<ReturnType<typeof command.submit>>;
+    await act(async () => {
+      rejected = await command.submit(
+        '/api/bot-groups/group/messages',
+        'POST',
+        body,
+      );
+    });
+    // The composer clears its input only after a confirmed successful reply.
+    expect(rejected!).toBeNull();
+    expect(body.content).toBe('@Mydot 请安排今天的任务');
+    expect(command.pending).toBeNull();
+    expect(command.busy).toBe(false);
+    expect(
+      sessionStorage.getItem('miniclaw:bot-group-command:alice:group'),
+    ).toBeNull();
+    expect(command.error).toContain(message);
+    expect(command.error).not.toContain('权限、成员范围或群聊版本');
+    expect(command.errorCode).toBe(code);
+    const rejectedKey = mocks.fetch.mock.calls[0][1].headers['Idempotency-Key'];
+
+    // A rejected write is not replayed on reconnect or by the retry action.
+    await act(async () => {
+      mocks.handlers.get('connected')?.();
+      await command.retry();
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    mocks.fetch.mockImplementation(
+      async (_url: string, options: { headers: Record<string, string> }) => ({
+        receipt: {
+          request_id: options.headers['Idempotency-Key'],
+          group_id: 'group',
+        },
+        snapshot: snapshot(2),
+      }),
+    );
+    await act(async () => {
+      await command.submit('/api/bot-groups/group/messages', 'POST', {
+        content: '请安排今天的任务',
+        mentions: [],
+      });
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    const corrected = mocks.fetch.mock.calls[1][1];
+    expect(corrected.headers['Idempotency-Key']).not.toBe(rejectedKey);
+    expect(JSON.parse(corrected.body)).toEqual({
+      content: '请安排今天的任务',
+      mentions: [],
+    });
+    expect(command.pending).toBeNull();
+    expect(command.error).toBe('');
+    expect(command.errorCode).toBeNull();
   },
 );

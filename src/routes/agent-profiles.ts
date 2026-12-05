@@ -1,3 +1,4 @@
+import { isCollaborationWorkspace } from '../personal-agent/collaboration/ui-storage.js';
 import { Hono } from 'hono';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1007,7 +1008,8 @@ agentProfileRoutes.get('/:id/workspaces', authMiddleware, async (c) => {
     const groups = getAllRegisteredGroups();
     const workspaces = Object.entries(groups)
       .filter(([jid, group]) => {
-        if (!jid.startsWith('web:')) return false;
+        if (!jid.startsWith('web:') || isCollaborationWorkspace(jid))
+          return false;
         if (group.created_by !== user.id) return false;
         const mapped =
           getWorkspaceAgentProfileId(group.folder) ?? defaultProfile.id;

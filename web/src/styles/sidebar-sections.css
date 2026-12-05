@@ -1,0 +1,108 @@
+.sidebar-disclosure-heading {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+}
+.sidebar-disclosure-heading > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  color: var(--text-tertiary);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+.sidebar-disclosure-heading > button:first-child[aria-expanded='true'] > svg,
+.sidebar-workspace details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.sidebar-disclosure-heading > button:hover,
+.sidebar-workspace summary:hover {
+  background: var(--surface-hover);
+}
+.sidebar-disclosure-heading button:focus-visible,
+.sidebar-workspace :is(summary, button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.sidebar-disclosure [hidden] {
+  display: none;
+}
+.sidebar-disclosure + .sidebar-disclosure {
+  margin-top: 8px;
+}
+.sidebar-workspace {
+  position: relative;
+  margin-block: 3px;
+}
+.sidebar-workspace summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 38px 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.sidebar-workspace summary::-webkit-details-marker {
+  display: none;
+}
+.sidebar-workspace summary > svg {
+  flex-shrink: 0;
+}
+.sidebar-workspace summary > span,
+.sidebar-workspace-dot > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-workspace-dot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% - 24px);
+  margin-left: 24px;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 13px;
+}
+.sidebar-workspace-dot:hover {
+  background: var(--surface-hover);
+}
+.sidebar-workspace-dot[aria-current='page'] {
+  background: var(--brand-50);
+  color: var(--accent);
+}
+.sidebar-workspace-menu {
+  position: absolute;
+  top: 5px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  min-width: 34px;
+  border-radius: 6px;
+  color: var(--text-tertiary);
+}
+.sidebar-workspace-menu:hover {
+  background: var(--surface-hover);
+}
+@media (pointer: coarse) {
+  .sidebar-workspace-menu {
+    top: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .sidebar-workspace summary {
+    padding-right: 48px;
+  }
+}

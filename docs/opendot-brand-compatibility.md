@@ -1,10 +1,11 @@
 # OpenDot brand and repository compatibility
 
-The canonical repository is `helsome/OpenDot`. Live GitHub API reads of the old
-and new repository paths returned the same repository ID; the canonical path is
-now used directly for package metadata, current repository links and the
-existing user-confirmed bug report destination. No issue was submitted by this
-change. Historical stored Goal/webhook repository references are not rewritten.
+The canonical repository is `Xiyue-zhang-arch/OpenDot`, as designated by the
+repository owner. Earlier brand-migration work used `helsome/OpenDot`; those
+historical PR/CI references and stored Goal/webhook repository references are
+not rewritten. Current package metadata, public repository links and the bug
+report destination use the designated canonical repository. No issue is
+submitted automatically by this metadata change.
 
 The UI/design work is #66; this follow-up completes current repository metadata
 and About/report labels for #64 without renaming execution/persistence identities.

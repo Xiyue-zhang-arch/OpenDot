@@ -403,3 +403,25 @@ approvals and independent Handoff work are unaffected. Cloud stop-only signing
 may authorize that exact stopped member lease while the rest of the Run remains
 running; it cannot resume execution or authorize a newer lease. Idle Cloud
 members are never reassigned to a local executor by Stop.
+
+- Collaboration status: owner of the private Node Durable Product Session with
+  current workspace access and live runtime authority; each projected child is
+  reauthorized independently. Group, Goal, Handoff, Cloud and IM origins are
+  excluded. Other users receive 404.
+
+- Collaboration child messages and read cursors: the current owner must retain
+  access to the parent workspace and both private Node Durable Sessions; the
+  exact parent-child edge and epoch are checked again. Unauthorized requests
+  return 404. Temporary child workspaces are excluded from ordinary Web lists,
+  direct group access and WebSocket broadcasts; no child transcript or mailbox
+  message is forwarded to a Group.
+
+## Collaboration bridge mappings
+
+Mapping endpoints require authentication and the current owner of the private
+root and child tree. Group mappings additionally require the active Group owner,
+member and current grant; Goal mappings require the matching workspace, live
+Goal run and lease. The server derives identities and epochs, and rechecks
+them on reads. Revocation is restricted to the stored owner and root even after
+target access is lost. Goal receipt reads recheck both authorities after native
+I/O. Mappings do not grant permission to broadcast or execute effects.

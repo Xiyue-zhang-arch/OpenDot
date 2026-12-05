@@ -1700,7 +1700,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       } catch (err) {
         set({
           loading: false,
-          error: err instanceof Error ? err.message : String(err),
+          error: extractErrorMessage(err),
         });
       }
     })().finally(() => {
@@ -1760,7 +1760,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
         });
       } catch (err) {
-        set({ error: err instanceof Error ? err.message : String(err) });
+        set({ error: extractErrorMessage(err) });
       }
     })().finally(() => {
       loadMessagesInFlight.delete(inFlightKey);
@@ -1869,7 +1869,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         });
       }
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -2008,7 +2008,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch (err) {
       // 弱网/断网/后端 500 等场景：记录错误并给用户可见的 toast，
       // 返回 false 让调用方（MessageInput）保留输入不清空。
-      const message = err instanceof Error ? err.message : String(err);
+      const message = extractErrorMessage(err);
       set({ error: message });
       showToast('发送失败', '消息未发送，输入已保留，请检查网络后重试');
       return false;
@@ -2099,7 +2099,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       });
       return true;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       return false;
     }
   },
@@ -2150,7 +2150,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // 中断已发出，后端 status:interrupted 事件会驱动 UI 冻结。
       return true;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       return false;
     }
   },
@@ -2185,7 +2185,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       succeeded = true;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     } finally {
       if (useLock) {
         set((s) => {
@@ -2295,7 +2295,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const { [jid]: _, ...nextClearing } = s.clearing;
         return {
           clearing: nextClearing,
-          error: err instanceof Error ? err.message : String(err),
+          error: extractErrorMessage(err),
         };
       });
       return false;
@@ -2315,7 +2315,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
       return true;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       return false;
     }
   },
@@ -2382,7 +2382,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         };
       });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -2409,7 +2409,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
       return true;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       return false;
     }
   },
@@ -2439,7 +2439,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         };
       });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -2526,7 +2526,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         throw e;
       }
       const message =
-        apiErr.message || (err instanceof Error ? err.message : String(err));
+        apiErr.message || (extractErrorMessage(err));
       set({ error: message });
       throw err;
     }
@@ -2866,7 +2866,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (typeof document === 'undefined' || !document.hidden) {
           showToast(`${desc} ${status}`, event.taskSummary);
         }
-        notifyIfHidden(`Miniclaw: ${desc} ${status}`, event.taskSummary);
+        notifyIfHidden(`OpenDot: ${desc} ${status}`, event.taskSummary);
       }
 
       set((s) => {
@@ -3749,7 +3749,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       });
       return created;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
       return null;
     }
   },
@@ -3809,7 +3809,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         );
       }
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 
@@ -3941,7 +3941,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
       }
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
+      set({ error: extractErrorMessage(err) });
     }
   },
 

@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STORE_DIR } from '../config.js';
 import {
+  assertPrivatePath,
+  ensurePrivateDirectory,
+  syncDirectory,
+} from './private-file-storage.js';
+import {
   beginApprovedArtifact,
   digestText,
   finishApprovedArtifact,
@@ -10,15 +15,12 @@ import {
 
 function artifactDirectory() {
   const directory = path.join(STORE_DIR, 'private-artifacts');
-  fs.mkdirSync(directory, { mode: 0o700 });
-  return directory;
+  return ensurePrivateDirectory(directory);
 }
 function directory() {
   const value = path.join(STORE_DIR, 'private-artifacts');
   if (!fs.existsSync(value)) artifactDirectory();
-  const stat = fs.lstatSync(value);
-  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0)
-    throw new Error('Private artifact storage is unsafe');
+  assertPrivatePath(value, true);
   return value;
 }
 function filename(id: string) {
@@ -34,6 +36,7 @@ export function readApprovedArtifact(id: string, ownerId: string): string {
   return verify(filename(id), row.content_digest);
 }
 function verify(target: string, digest: string) {
+  const before = assertPrivatePath(target, false);
   const descriptor = fs.openSync(
     target,
     fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0),
@@ -44,10 +47,12 @@ function verify(target: string, digest: string) {
       !stat.isFile() ||
       stat.nlink !== 1 ||
       stat.size > 65536 ||
-      (stat.mode & 0o077) !== 0
+      stat.ino !== before.ino ||
+      stat.dev !== before.dev
     )
       throw new Error('Artifact storage is unsafe');
     const content = fs.readFileSync(descriptor, 'utf8');
+    assertPrivatePath(target, false);
     if (digestText(content) !== digest)
       throw new Error('Artifact content is uncertain');
     return content;
@@ -81,12 +86,7 @@ export function executeApprovedArtifact(
         } finally {
           fs.closeSync(descriptor);
         }
-        const parent = fs.openSync(directory(), 'r');
-        try {
-          fs.fsyncSync(parent);
-        } finally {
-          fs.closeSync(parent);
-        }
+        syncDirectory(directory());
       }
     }
     verify(target, row.content_digest);

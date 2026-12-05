@@ -391,8 +391,18 @@ test('Chief product Goal drives Researcher → Developer → exact local grant �
     const keyboard = await desktop.newPage();
     await keyboard.goto(f.origin + '/bot-groups/' + base.groupId);
     await keyboard
-      .getByRole('checkbox', { name: /作为 Bot 任务提交/ })
+      .getByRole('button', { name: '群聊设置', exact: true })
+      .click();
+    const keyboardSettings = keyboard.getByRole('dialog', {
+      name: '群聊设置',
+      exact: true,
+    });
+    await keyboardSettings
+      .getByRole('checkbox', { name: '发送消息时让 Dot 回复', exact: true })
       .uncheck();
+    await keyboardSettings
+      .getByRole('button', { name: '关闭群聊设置', exact: true })
+      .click();
     await keyboard.getByLabel('群聊消息', { exact: true }).fill('@Res');
     await keyboard.getByLabel('群聊消息', { exact: true }).press('Enter');
     await expect(
@@ -406,8 +416,18 @@ test('Chief product Goal drives Researcher → Developer → exact local grant �
       .click();
     await reopened.goto(f.origin + '/#/bot-groups/' + base.groupId);
     await reopened
-      .getByRole('checkbox', { name: /作为 Bot 任务提交/ })
+      .getByRole('button', { name: '群聊设置', exact: true })
+      .click();
+    const reopenedSettings = reopened.getByRole('dialog', {
+      name: '群聊设置',
+      exact: true,
+    });
+    await reopenedSettings
+      .getByRole('checkbox', { name: '发送消息时让 Dot 回复', exact: true })
       .uncheck();
+    await reopenedSettings
+      .getByRole('button', { name: '关闭群聊设置', exact: true })
+      .click();
     await reopened.getByLabel('群聊消息', { exact: true }).fill('@Dev');
     await reopened
       .getByRole('listbox', { name: '选择提及的 Dot' })

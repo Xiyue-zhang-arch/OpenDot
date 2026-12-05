@@ -76,3 +76,16 @@ test('fresh standalone launch preserves the app root at root and a subpath', () 
     ).toBe(`${base}#${base}`);
   }
 });
+
+test('standalone conversion preserves legacy /chat?group=...&agent=... deep links without credentials', () => {
+  expect(
+    initialHashRoute(
+      {
+        pathname: '/chat',
+        search: '?group=home&agent=sess-1&token=secret',
+        hash: '',
+      },
+      '/',
+    ),
+  ).toBe('/#/chat?group=home&agent=sess-1');
+});

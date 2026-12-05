@@ -12,8 +12,12 @@ function getStorageKey(userId: string | null | undefined): string {
 
 function readMode(storageKey: string): DisplayMode {
   if (typeof window === 'undefined') return DEFAULT_MODE;
-  const stored = window.localStorage.getItem(storageKey);
-  return stored === 'compact' ? 'compact' : DEFAULT_MODE;
+  try {
+    const stored = window.localStorage.getItem(storageKey);
+    return stored === 'compact' ? 'compact' : DEFAULT_MODE;
+  } catch {
+    return DEFAULT_MODE;
+  }
 }
 
 function subscribe(cb: () => void) {
@@ -28,7 +32,11 @@ export function useDisplayMode() {
   const setMode = useCallback(
     (mode: DisplayMode) => {
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem(storageKey, mode);
+        try {
+          window.localStorage.setItem(storageKey, mode);
+        } catch {
+          /* Use the default mode when storage is unavailable. */
+        }
       }
       listeners.forEach((cb) => cb());
     },

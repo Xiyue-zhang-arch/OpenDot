@@ -21,7 +21,6 @@ import {
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { BotAvatar } from '../common/BotAvatar';
-import { avatarColor } from '../common/bot-avatar/identity';
 import { BOT_AVATAR_SHAPES } from '../../../../src/bot-avatar-shapes';
 import { useAuthStore } from '../../stores/auth';
 import { useAgentProfilesStore } from '../../stores/agent-profiles';
@@ -31,6 +30,7 @@ import { api } from '../../api/client';
 import type { AgentProfile } from '../../types';
 import { CreateBotGroupForm } from '../../features/bot-groups/CreateBotGroupForm';
 import { ConversationPicker } from '../layout/ConversationPicker';
+import { SHELL_DESKTOP_MEDIA_QUERY } from '../../features/rakazo-shell/layout';
 
 export const BOT_COLORS = [
   ['黑色', '#20242d'],
@@ -103,7 +103,6 @@ export function BotShapePicker({
   onShape: (value: string) => void;
   onColor: (value: string) => void;
 }) {
-  const ink = avatarColor(color)?.['--avatar-ink'] ?? '#fff';
   return (
     <div className="space-y-5">
       <div
@@ -121,11 +120,14 @@ export function BotShapePicker({
             onClick={() => onShape(item.id)}
             className="flex min-h-11 min-w-11 items-center justify-center rounded-xl outline-none aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            <svg viewBox="0 0 64 64" className="size-10" aria-hidden="true">
-              <path d={item.path} fill={color} />
-              <rect x="22" y="25" width="6" height="12" rx="3" fill={ink} />
-              <rect x="37" y="25" width="6" height="12" rx="3" fill={ink} />
-            </svg>
+            <BotAvatar
+              botId={'shape-preview-' + item.id}
+              name={item.label}
+              shape={item.id}
+              color={color}
+              size="lg"
+              decorative
+            />
           </button>
         ))}
       </div>
@@ -262,8 +264,10 @@ export function QuickBotProvider({ children }: { children: ReactNode }) {
     const handler = (event: KeyboardEvent) => {
       if (
         (event.metaKey || event.ctrlKey) &&
-        event.key === 'b' &&
-        !window.matchMedia('(min-width: 1101px)').matches
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'b' &&
+        !window.matchMedia(SHELL_DESKTOP_MEDIA_QUERY).matches
       ) {
         event.preventDefault();
         if (viewRef.current) close();
@@ -516,7 +520,7 @@ export function QuickBotProvider({ children }: { children: ReactNode }) {
           {creating && groupFormVisited && (
             <div
               hidden={view !== 'group-create'}
-              className="row-span-2 min-h-0 overflow-y-auto px-5 py-6"
+              className="row-span-2 min-h-0 overflow-y-auto scroll-pb-20 px-5 py-6"
             >
               <CreateBotGroupForm onBusyChange={setBusy} />
             </div>

@@ -99,7 +99,12 @@
     "tests/mcp-group-product-http.test.ts",
     "tests/mcp-session-consent.test.ts",
     "tests/mcp-config-product-http.test.ts",
-    "tests/capability-runtime-mutation.test.ts"
+    "tests/capability-runtime-mutation.test.ts",
+    "tests/evaluation-collaboration-http.test.ts",
+    "tests/evaluation-routine-results-http.test.ts",
+    "tests/evaluation-canary-authority-http.test.ts",
+    "tests/evaluation-computer-vision-http.test.ts",
+    "tests/helpers/eval-telemetry.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

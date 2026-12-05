@@ -328,9 +328,14 @@ mcpServersRoutes.get('/', authMiddleware, async (c) => {
         authUser.role !== 'admin',
       ),
     ),
-    ...Object.entries(userStore.definitions.servers).map(([id, entry]) =>
-      toMcpServerSummary(id, entry, userStore.secrets.servers[id], 'user'),
-    ),
+    ...Object.entries(userStore.definitions.servers)
+      .filter(
+        ([, entry]) =>
+          entry.managedBy !== 'smart-home' && entry.managedBy !== 'xiaomi',
+      )
+      .map(([id, entry]) =>
+        toMcpServerSummary(id, entry, userStore.secrets.servers[id], 'user'),
+      ),
   ];
   return c.json({ servers });
 });
@@ -347,7 +352,12 @@ mcpServersRoutes.get('/:id', authMiddleware, async (c) => {
 
   const store = await readMcpServersFile(scopeOwnerId(scope, authUser.id));
   const entry = store.definitions.servers[id];
-  if (!entry) return c.json({ error: 'Server not found' }, 404);
+  if (
+    !entry ||
+    entry.managedBy === 'smart-home' ||
+    entry.managedBy === 'xiaomi'
+  )
+    return c.json({ error: 'Server not found' }, 404);
   return c.json({
     server: toMcpServerSummary(
       id,

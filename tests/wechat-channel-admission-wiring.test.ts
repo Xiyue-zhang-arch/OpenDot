@@ -12,7 +12,9 @@ vi.mock('../src/wechat.js', () => ({
       capture.connectOpts = opts;
     },
     async disconnect() {},
-    async sendMessage() {},
+    async sendMessage() {
+      return 'synthetic-client-ack';
+    },
     async sendImage() {},
     async sendFile() {},
     async sendTyping() {},
@@ -34,12 +36,14 @@ describe('WeChat admission and lifecycle wiring', () => {
     const isChatAuthorized = vi.fn(() => true);
     const onPairAttempt = vi.fn(async () => true);
     const onConnectionStateChange = vi.fn();
+    const onInboundTask = vi.fn(async () => true);
     const opts: IMChannelConnectOpts = {
       onReady: vi.fn(),
       onNewChat: vi.fn(),
       isChatAuthorized,
       onPairAttempt,
       onWeChatConnectionStateChange: onConnectionStateChange,
+      onInboundTask,
     };
     const channel = createWeChatChannel({
       botToken: 'token',
@@ -52,6 +56,14 @@ describe('WeChat admission and lifecycle wiring', () => {
     expect(capture.connectOpts?.onPairAttempt).toBe(onPairAttempt);
     expect(capture.connectOpts?.onConnectionStateChange).toBe(
       onConnectionStateChange,
+    );
+    expect(capture.connectOpts?.onInboundTask).toBe(onInboundTask);
+    await expect(channel.sendMessage('contact', 'reply')).resolves.toBe(
+      'synthetic-client-ack',
+    );
+    await channel.disconnect();
+    await expect(channel.sendMessage('contact', 'offline')).rejects.toThrow(
+      'not connected',
     );
   });
 
@@ -122,6 +134,44 @@ describe('WeChat admission and lifecycle wiring', () => {
       ),
     ).rejects.toThrow('already connected by another channel account');
 
+    await manager.disconnectAll();
+  });
+
+  test('manager scopes inbound tasks and propagates their acceptance acknowledgement', async () => {
+    const manager = new IMConnectionManager();
+    const onInboundTask = vi.fn(async () => true);
+    await manager.connectUserWeChat(
+      'owner',
+      { botToken: 'token', ilinkBotId: 'inbound-task-bot' },
+      vi.fn(),
+      { accountId: 'task-account', scopeIncomingJids: true, onInboundTask },
+    );
+    const input = {
+      chatJid: 'wechat:contact',
+      messageId: 'mid:7',
+      content: 'task',
+      senderName: 'Contact',
+      senderImId: 'contact',
+      timestamp: new Date().toISOString(),
+    };
+    await expect(capture.connectOpts?.onInboundTask?.(input)).resolves.toBe(
+      true,
+    );
+    expect(onInboundTask).toHaveBeenCalledWith({
+      ...input,
+      chatJid: 'wechat:contact#account:task-account',
+    });
+    // Scope normalization is idempotent when the connector already normalized it.
+    await capture.connectOpts?.onInboundTask?.({
+      ...input,
+      chatJid: 'wechat:contact#account:task-account',
+    });
+    expect(onInboundTask.mock.calls.at(-1)?.[0].chatJid).toBe(
+      'wechat:contact#account:task-account',
+    );
+    manager.pauseInbound();
+    await capture.connectOpts?.onInboundTask?.(input);
+    expect(onInboundTask).toHaveBeenCalledTimes(2);
     await manager.disconnectAll();
   });
 });

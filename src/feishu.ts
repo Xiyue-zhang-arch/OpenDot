@@ -4,6 +4,7 @@ import * as fsPromises from 'node:fs/promises';
 import * as path from 'node:path';
 import * as lark from '@larksuiteoapi/node-sdk';
 import {
+  getRegisteredGroup,
   storeChatMetadata,
   storeMessageDirect,
   updateChatName,
@@ -19,10 +20,7 @@ import {
 import { notifyNewImMessage } from './message-notifier.js';
 import { broadcastFollowUpUpdate, broadcastNewMessage } from './web.js';
 import { detectImageMimeType } from './image-detector.js';
-import {
-  resolveJidByMessageId,
-  getStreamingSession,
-} from './feishu-streaming-card.js';
+import { resolveJidByMessageId } from './feishu-streaming-card.js';
 import { optimizeMarkdownStyle } from './feishu-markdown-style.js';
 import {
   buildAgentReplyCard,
@@ -1356,16 +1354,14 @@ export function createFeishuConnection(
     }
   }
 
-  /**
-   * 通过访问飞书 SDK 的私有属性（wsConfig、isConnecting）获取 WebSocket 连接状态。
-   *
-   * 注意事项：
-   * 1. 该函数依赖 @larksuiteoapi/node-sdk 内部未公开的属性结构，SDK 版本升级可能导致失效
-   * 2. 失效时函数会静默降级（捕获异常后返回 null），健康检查将跳过状态判断，不会触发误重连
-   * 3. 后续可考虑使用 SDK 公开 API getReconnectInfo() 替代私有属性访问
-   */
+  /** Prefer the SDK's public status API; retain compatibility with older SDKs. */
   function getWsConnectionState(): WsConnectionState | null {
+    if (!wsClient) return null;
     const rawClient = wsClient as unknown as {
+      getConnectionStatus?: () => {
+        state?: string;
+        nextConnectTime?: number;
+      };
       wsConfig?: {
         getWSInstance?: () => { readyState?: number } | undefined;
       };
@@ -1373,6 +1369,16 @@ export function createFeishuConnection(
       isConnecting?: boolean;
     };
     try {
+      if (rawClient.getConnectionStatus) {
+        const status = rawClient.getConnectionStatus();
+        return {
+          connected: status.state === 'connected',
+          isConnecting:
+            status.state === 'connecting' || status.state === 'reconnecting',
+          nextConnectTime: Number(status.nextConnectTime || 0),
+        };
+      }
+      if (!rawClient.wsConfig?.getWSInstance) return null;
       const wsInstance = rawClient.wsConfig?.getWSInstance?.();
       const reconnectInfo = rawClient.getReconnectInfo?.() || {};
       return {
@@ -2314,28 +2320,15 @@ export function createFeishuConnection(
         );
       }
 
-      // Validate the binding before registration, owner learning, metadata or
-      // attachment downloads. The title/context metadata available here is
-      // sufficient for native-thread routing; downloaded paths are payload.
-      //
-      // Group chats get an external ownership signal before their first
-      // message can ever arrive here (im.chat.member.bot.added_v1 →
-      // onBotAddedToGroup, wired to the same onNewChat below), so the route
-      // check below can safely fail-closed on an unregistered group chat —
-      // it should never actually be unregistered by the time a message
-      // shows up. P2P chats have no equivalent bootstrap event: the first
-      // DM IS the "bot added" signal (mirrors the "/pair establishes
-      // ownership before routing" contract other channels use — see
-      // channel-admission.ts). Without this, resolveAdmittedChannelRoute
-      // would fail-closed on every message from a brand-new P2P chat
-      // forever, since registration (below) never gets a chance to run.
-      // onNewChat/onP2pSender are idempotent no-ops once already
-      // registered, so calling them again in their normal position below
-      // is safe and keeps this bootstrap narrowly scoped to P2P.
+      // A first DM must establish its registration before strict account
+      // routing. Inspect the account-scoped registration directly: the manager
+      // throws when a route is missing, so it cannot serve as a presence probe.
+      // Existing registrations and group chats still pass the binding check
+      // before metadata updates, owner learning or attachment downloads.
       if (
         chatType === 'p2p' &&
         resolveEffectiveChatJid &&
-        !resolveEffectiveChatJid(chatJid)
+        !getRegisteredGroup(chatJid)
       ) {
         onNewChat?.(chatJid, resolvedChatName);
         if (senderOpenId && onP2pSender) {
@@ -2847,8 +2840,9 @@ export function createFeishuConnection(
         'Feishu message intake failed; durable Inbox scheduled a retry',
       );
       failClaimedInbound(claim, payload, err, true);
-      // 仅实时消息提示自动重试；backfill 回填的旧消息失败不打扰用户。
-      if (source === 'ws') {
+      // Notify only on the first live attempt; retries retain the original
+      // source and must not send the same failure notice every five seconds.
+      if (source === 'ws' && claim.attempt === 1) {
         try {
           await sendTextToChat(chatId, '⚠️ 消息处理暂时失败，系统将自动重试');
         } catch (sendErr) {
@@ -3646,7 +3640,7 @@ export function createFeishuConnection(
     },
 
     isConnected(): boolean {
-      return wsClient != null;
+      return getWsConnectionState()?.connected === true;
     },
 
     async getChatInfo(chatId: string): Promise<FeishuChatInfo | null> {

@@ -1,4 +1,10 @@
 const messages: Record<string, string> = {
+  BOT_GROUP_CHANNEL_BINDING_UNAVAILABLE:
+    '微信任务入口已不可用，请检查配对账号、绑定的 Dot 和目标群成员后重新连接。',
+  BOT_GROUP_CHANNEL_REQUEST_CONFLICT:
+    '同一条微信消息的内容发生了变化，原任务没有重复执行。请核对后重新发送。',
+  BOT_GROUP_CHANNEL_DISCUSSION_REQUIRED:
+    '请先在目标群开启相互讨论，并让微信绑定的 Dot 参与讨论。',
   BOT_GROUP_FEEDBACK_CONFLICT: '反馈已更新，请刷新后重试。',
   GROUP_DISCUSSION_EMPTY_MODEL_OUTPUT:
     '模型没有返回可显示的正文，讨论已停止。请检查模型输出上限后重新发起。',
@@ -8,10 +14,18 @@ const messages: Record<string, string> = {
   BOT_GROUP_REVISION_CONFLICT: '群聊状态刚刚更新，请重试。你的输入已保留。',
   BOT_GROUP_WORKSPACE_UNAVAILABLE: '请先新建一个 Dot，再创建群聊。',
   BOT_GROUP_PROFILE_UNAVAILABLE: '所选 Dot 已不可用，请更新选择后重试。',
+  BOT_GROUP_MENTION_UNAVAILABLE:
+    '被 @ 的 Dot 已不在当前可用成员中，请刷新群聊后重新选择。',
+  BOT_HANDOFF_MENTION_UNKNOWN_OR_AMBIGUOUS:
+    '无法确定要回复的 Dot。请使用 @ 菜单选择当前群内成员；若有重名，请先修改名称。',
+  BOT_HANDOFF_MENTION_CONFLICT:
+    '正文中的 @ 名称与已选 Dot 不一致，请删除该 @ 后重新选择。',
+  BOT_HANDOFF_FANOUT_LIMIT:
+    '本次 @ 的 Dot 数量超过当前模式上限，请减少所选 Dot 后重试。',
   BOT_HANDOFF_RUNTIME_DISABLED: '当前服务尚未开启群聊对话，请检查运行配置。',
   GROUP_DISCUSSION_DISABLED: '当前服务尚未开启群聊对话，请检查运行配置。',
   BOT_HANDOFF_RUNTIME_CONFIGURATION_UNAVAILABLE:
-    '有 Dot 的模型或对话配置未就绪，请先打开该 Dot 的对话检查配置后重试。',
+    '有 Dot 的模型或对话配置未就绪。请到 Dot 页面检查模型，在它的对话中发送测试消息，成功后回到群聊重试。',
   BOT_HANDOFF_SCOPE_REQUIRED: 'Dot 尚未准备好对话，请重新开启群聊讨论后重试。',
   GROUP_DISCUSSION_GRANT_REQUIRED:
     'Dot 的对话配置需要更新，请重新开启群聊讨论后重试。',

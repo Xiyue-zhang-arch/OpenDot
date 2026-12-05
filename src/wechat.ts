@@ -29,6 +29,10 @@ import {
 import { weChatIlinkHeaders } from './wechat-onboarding.js';
 import { resolveAdmittedChannelRoute } from './channel-admission.js';
 import { createWeChatHttpDispatcher } from './wechat-http.js';
+import {
+  loadWeChatReplyTokens,
+  saveWeChatReplyToken,
+} from './wechat-reply-context.js';
 
 // ─── Constants ──────────────────────────────────────────────────
 
@@ -106,6 +110,17 @@ export interface WeChatConnectionState {
   lastConnectedAt?: string;
 }
 
+/** Authenticated, account-scoped input offered to a durable task consumer. */
+export interface WeChatInboundTask {
+  chatJid: string;
+  messageId: string;
+  content: string;
+  senderName: string;
+  senderImId: string;
+  timestamp: string;
+  attachments?: string;
+}
+
 export interface WeChatConnectOpts {
   onReady?: () => void;
   onNewChat: (jid: string, name: string) => void;
@@ -120,6 +135,8 @@ export interface WeChatConnectOpts {
     chatJid: string,
   ) => { effectiveJid: string; agentId: string | null } | null;
   onAgentMessage?: (baseChatJid: string, agentId: string) => void;
+  /** True means durably consumed; failures must leave the provider cursor unacknowledged. */
+  onInboundTask?: (input: WeChatInboundTask) => Promise<boolean>;
   normalizeIncomingJid?: (jid: string) => string;
   /** No inbound message may register or download media before this passes. */
   isChatAuthorized?: (jid: string) => boolean;
@@ -141,7 +158,7 @@ export interface WeChatConnection {
     chatId: string,
     text: string,
     localImagePaths?: string[],
-  ): Promise<void>;
+  ): Promise<string>;
   sendImage(
     chatId: string,
     imageBuffer: Buffer,
@@ -155,6 +172,7 @@ export interface WeChatConnection {
   isRunning(): boolean;
   /** The last getUpdates call completed successfully. */
   isConnected(): boolean;
+  hasReplyContext(chatId: string): boolean;
   getUpdatesBuf(): string;
 }
 
@@ -413,19 +431,19 @@ export function weChatConnectionErrorMessage(
 ): string {
   switch (code) {
     case 'connect_timeout':
-      return '连接微信服务超时，Miniclaw 正在自动重试';
+      return '连接微信服务超时，OpenDot 正在自动重试';
     case 'request_timeout':
-      return '微信长轮询暂时无响应，Miniclaw 正在自动重试';
+      return '微信长轮询暂时无响应，OpenDot 正在自动重试';
     case 'connection_reset':
-      return '微信连接在 TLS 建立前被中断，Miniclaw 正在自动重试';
+      return '微信连接在 TLS 建立前被中断，OpenDot 正在自动重试';
     case 'tls_error':
-      return '微信服务 TLS 连接失败，Miniclaw 正在自动重试';
+      return '微信服务 TLS 连接失败，OpenDot 正在自动重试';
     case 'api_error':
-      return '微信服务返回异常，Miniclaw 正在自动重试';
+      return '微信服务返回异常，OpenDot 正在自动重试';
     case 'network_error':
-      return '暂时无法访问微信服务，Miniclaw 正在自动重试';
+      return '暂时无法访问微信服务，OpenDot 正在自动重试';
     default:
-      return '微信连接暂时异常，Miniclaw 正在自动重试';
+      return '微信连接暂时异常，OpenDot 正在自动重试';
   }
 }
 
@@ -486,6 +504,11 @@ export function createWeChatConnection(
   let lastRepeatedErrorLogAt = 0;
 
   // context_token cache: from_user_id -> latest context_token
+  const replyContextAccountKey = JSON.stringify([
+    config.logContext?.userId ?? '',
+    config.logContext?.accountId ?? '',
+    config.ilinkBotId,
+  ]);
   const contextTokenCache = new Map<string, string>();
 
   // Known JIDs — skip redundant storeChatMetadata/onNewChat for repeat messages
@@ -597,7 +620,7 @@ export function createWeChatConnection(
     toUserId: string,
     contextToken: string,
     text: string,
-  ): Promise<void> {
+  ): Promise<string> {
     const clientId = String(crypto.randomBytes(4).readUInt32BE(0));
 
     const resp = await apiPost<{
@@ -622,6 +645,8 @@ export function createWeChatConnection(
     });
 
     assertWeChatApiSuccess(resp, 'sendMessage');
+    // An API acceptance acknowledges client_id, not delivery to or reading by a user.
+    return clientId;
   }
 
   async function getTypingTicket(
@@ -790,6 +815,7 @@ export function createWeChatConnection(
     msg: WeixinMessage,
     opts: WeChatConnectOpts,
   ): Promise<void> {
+    let taskAdmissionFailed = false;
     try {
       // Skip bot's own messages
       if (msg.message_type === MESSAGE_TYPE_BOT) return;
@@ -880,7 +906,18 @@ export function createWeChatConnection(
       // Cache a reply token only after authorization, preventing arbitrary
       // senders from growing the long-lived per-connection cache.
       if (msg.context_token) {
-        contextTokenCache.set(fromUserId, msg.context_token);
+        try {
+          saveWeChatReplyToken(
+            replyContextAccountKey,
+            fromUserId,
+            msg.context_token,
+          );
+          contextTokenCache.set(fromUserId, msg.context_token);
+        } catch {
+          dedup.forget(key);
+          taskAdmissionFailed = true;
+          throw new Error('WeChat reply context could not be durably saved');
+        }
       }
 
       // ── Register the authorized base chat ──
@@ -891,6 +928,34 @@ export function createWeChatConnection(
         updateChatName(jid, chatName);
         opts.onNewChat(jid, chatName);
       }
+
+      const timestamp = msg.create_time_ms
+        ? new Date(msg.create_time_ms).toISOString()
+        : nowIso;
+      const taskControl = /^\/(?:team|approve|deny)(?:\s|$)/i.test(content);
+      const consumeTask = async (attachments?: string): Promise<boolean> => {
+        if (!opts.onInboundTask) return false;
+        try {
+          return await opts.onInboundTask({
+            chatJid: jid,
+            messageId: key,
+            content,
+            senderName,
+            senderImId: fromUserId,
+            timestamp,
+            ...(attachments ? { attachments } : {}),
+          });
+        } catch {
+          // Keep earlier inputs deduplicated while allowing this exact input to
+          // replay. The task consumer owns cross-process deduplication.
+          dedup.forget(key);
+          taskAdmissionFailed = true;
+          throw new Error('WeChat task was not durably accepted');
+        }
+      };
+      // Task controls precede legacy slash commands and retain the same
+      // authenticated principal as the incoming private conversation.
+      if (taskControl && (await consumeTask())) return;
 
       // Handle slash commands
       const slashMatch = content.match(/^\/(\S+)(?:\s+(.*))?$/i);
@@ -975,11 +1040,10 @@ export function createWeChatConnection(
 
       if (!content) return; // No usable content
 
+      if (!taskControl && (await consumeTask(attachmentsJson))) return;
+
       // Route was resolved before registration and media download.
       const id = crypto.randomUUID();
-      const timestamp = msg.create_time_ms
-        ? new Date(msg.create_time_ms).toISOString()
-        : nowIso;
       const senderId = `wechat:${fromUserId}`;
 
       if (targetJid !== jid) storeChatMetadata(targetJid, timestamp);
@@ -1027,6 +1091,13 @@ export function createWeChatConnection(
         );
       }
     } catch (err) {
+      if (taskAdmissionFailed) {
+        logger.warn(
+          { messageId: msg.message_id ?? msg.seq },
+          'WeChat durable task admission remains pending; cursor retained',
+        );
+        throw err;
+      }
       logger.error(
         { err, msgId: msg.message_id },
         'Error handling WeChat message',
@@ -1238,7 +1309,9 @@ export function createWeChatConnection(
 
       activeOpts = opts;
 
+      let restoredReplyTokens: Map<string, string>;
       try {
+        restoredReplyTokens = loadWeChatReplyTokens(replyContextAccountKey);
         ensureDispatcher();
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
@@ -1255,6 +1328,8 @@ export function createWeChatConnection(
       failureStartedAt = 0;
       dedup.clear();
       contextTokenCache.clear();
+      for (const [peerId, token] of restoredReplyTokens)
+        contextTokenCache.set(peerId, token);
       knownJids.clear();
 
       logger.info(
@@ -1316,7 +1391,9 @@ export function createWeChatConnection(
       chatId: string,
       text: string,
       _localImagePaths?: string[],
-    ): Promise<void> {
+    ): Promise<string> {
+      if (!running || stopping)
+        throw new Error('WeChat connection is not running');
       // chatId is the raw WeChat user ID (prefix already stripped by IM manager)
       const userId = chatId;
 
@@ -1332,12 +1409,17 @@ export function createWeChatConnection(
       try {
         const plainText = markdownToPlainText(text);
         const chunks = splitTextChunks(plainText, MSG_SPLIT_LIMIT);
+        if (!chunks.length) throw new Error('WeChat message is empty');
+        const acceptedClientIds: string[] = [];
 
         for (const chunk of chunks) {
-          await sendMessageApi(userId, contextToken, chunk);
+          acceptedClientIds.push(
+            await sendMessageApi(userId, contextToken, chunk),
+          );
         }
 
         logger.info({ chatId }, 'WeChat message sent');
+        return acceptedClientIds.join(',');
       } catch (err) {
         logger.error({ err, chatId }, 'Failed to send WeChat message');
         throw err;
@@ -1538,6 +1620,10 @@ export function createWeChatConnection(
 
     isConnected(): boolean {
       return running && connected && !stopping;
+    },
+
+    hasReplyContext(chatId: string): boolean {
+      return running && connected && !stopping && contextTokenCache.has(chatId);
     },
 
     getUpdatesBuf(): string {

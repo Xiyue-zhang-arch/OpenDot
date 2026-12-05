@@ -1,3 +1,4 @@
+import { extractErrorMessage } from '../utils/error';
 import { useEffect, useState } from 'react';
 import {
   RefreshCw,
@@ -84,7 +85,7 @@ export function PluginsPage() {
       }
     } catch (err) {
       toast.error(
-        `切换失败：${err instanceof Error ? err.message : String(err)}`,
+        `切换失败：${extractErrorMessage(err)}`,
       );
     }
   };
@@ -100,7 +101,7 @@ export function PluginsPage() {
       }
     } catch (err) {
       toast.error(
-        `扫描失败：${err instanceof Error ? err.message : String(err)}`,
+        `扫描失败：${extractErrorMessage(err)}`,
       );
     }
   };
@@ -115,7 +116,7 @@ export function PluginsPage() {
       setDeleteTarget(null);
     } catch (err) {
       toast.error(
-        `删除失败：${err instanceof Error ? err.message : String(err)}`,
+        `删除失败：${extractErrorMessage(err)}`,
       );
     }
   };

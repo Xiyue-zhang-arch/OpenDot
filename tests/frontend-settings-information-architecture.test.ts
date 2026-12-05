@@ -59,7 +59,12 @@ describe('settings information architecture', () => {
       "bindings: '/settings?tab=my-channels&view=bindings'",
     );
     expect(navItems).toContain("label: '能力库'");
-    expect(capabilities).toMatch(/能力库[\s\S]*具体智能体的“能力配置”/);
+    expect(capabilities).toContain('aria-label="能力库分类"');
+    expect(capabilities).toContain('管理 Dot 可以使用的技能、工具与外部连接。');
+    for (const section of ['smart-home', 'skills', 'mcp', 'plugins']) {
+      expect(capabilities).toContain(`key: '${section}'`);
+      expect(capabilities).toContain(`section === '${section}'`);
+    }
   });
 
   test('keeps workspaces private and removes the abandoned collaboration surface', () => {

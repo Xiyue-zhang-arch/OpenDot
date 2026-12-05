@@ -36,7 +36,6 @@ import {
 } from './container-runner.js';
 import { providerFailureUserNotice } from './provider-failure.js';
 import {
-  advanceSkippedTask,
   cancelDeliveredGroupTaskRunWithWorkspaceIntent,
   cancelTaskRun,
   claimNextTaskRunNotification,
@@ -53,10 +52,8 @@ import {
   getAllTasks,
   cleanupOldTaskRunLogs,
   cleanupStaleRunningLogs,
-  clearStaleTaskLeases,
   claimTaskForRun,
   deleteGroupData,
-  getDueTasks,
   getDueTaskDefinitionsV2,
   getNextScheduledTaskWakeAt,
   getNextTaskRunWakeAt,
@@ -642,17 +639,24 @@ export function shouldSkipBackfill(
  * six-field cron is safe only when its seconds field resolves to one value.
  * Inspecting two future occurrences is insufficient for irregular calendars.
  */
-export function validateCronMinimumInterval(value: string): void {
-  const parsed = CronExpressionParser.parse(value, { tz: TIMEZONE });
+export function validateCronMinimumInterval(
+  value: string,
+  timezone = TIMEZONE,
+): void {
+  const parsed = CronExpressionParser.parse(value, { tz: timezone });
   if (parsed.fields.second.values.length !== 1) {
     throw new Error('Cron frequency must be at least 60 seconds');
   }
 }
 
-function nextValidatedCronRun(value: string, fromMs = Date.now()): string {
-  validateCronMinimumInterval(value);
+function nextValidatedCronRun(
+  value: string,
+  fromMs = Date.now(),
+  timezone = TIMEZONE,
+): string {
+  validateCronMinimumInterval(value, timezone);
   const interval = CronExpressionParser.parse(value, {
-    tz: TIMEZONE,
+    tz: timezone,
     currentDate: new Date(fromMs),
   });
   const first = interval.next().toDate();
@@ -661,7 +665,11 @@ function nextValidatedCronRun(value: string, fromMs = Date.now()): string {
 
 function computeNextRun(task: ScheduledTask): string | null {
   if (task.schedule_type === 'cron') {
-    return nextValidatedCronRun(task.schedule_value);
+    return nextValidatedCronRun(
+      task.schedule_value,
+      Date.now(),
+      task.schedule_timezone ?? TIMEZONE,
+    );
   } else if (task.schedule_type === 'interval') {
     const ms = Number(task.schedule_value);
     // Legacy/manual DB rows bypassing modern REST/MCP validation must fail
@@ -698,9 +706,10 @@ function computeNextRun(task: ScheduledTask): string | null {
 export function computeNextRunForSchedule(
   type: 'cron' | 'interval' | 'once',
   value: string,
+  timezone = TIMEZONE,
 ): string {
   if (type === 'cron') {
-    const iso = nextValidatedCronRun(value);
+    const iso = nextValidatedCronRun(value, Date.now(), timezone);
     if (!iso) throw new Error(`Invalid cron expression: ${value}`);
     return iso;
   }
@@ -726,8 +735,9 @@ export function computeNextRunForTaskResume(
   type: 'cron' | 'interval' | 'once',
   value: string,
   now = Date.now(),
+  timezone = TIMEZONE,
 ): string {
-  const nextRun = computeNextRunForSchedule(type, value);
+  const nextRun = computeNextRunForSchedule(type, value, timezone);
   if (type === 'once' && new Date(nextRun).getTime() <= now) {
     throw new Error('一次性任务的执行时间已过，请先修改为未来时间后再启用。');
   }

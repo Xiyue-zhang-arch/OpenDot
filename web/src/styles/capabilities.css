@@ -1,0 +1,148 @@
+/* Resource navigation stays in AppLayout's single vertical scroll surface. */
+.capabilities-page {
+  --capabilities-content-width: 1440px;
+  --capabilities-page-gutter: 36px;
+  min-width: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family:
+    'DM Sans',
+    'Alibaba PuHuiTi 3',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Microsoft YaHei',
+    sans-serif;
+}
+
+.capabilities-page__header {
+  padding: 24px var(--capabilities-page-gutter) 0;
+}
+
+.capabilities-page__navigation {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  max-width: var(--capabilities-content-width);
+  min-width: 0;
+  margin-inline: auto;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.capabilities-page__label {
+  flex: 0 0 auto;
+  color: var(--fg-strong);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.capabilities-page__tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px;
+  margin: -4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.capabilities-page__tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color var(--motion-fast),
+    background-color var(--motion-fast);
+}
+
+.capabilities-page__tab > svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+
+.capabilities-page__tab:hover {
+  color: var(--fg-strong);
+  background: var(--surface);
+}
+
+.capabilities-page__tab.is-active,
+.capabilities-page__tab.is-active:hover {
+  color: var(--accent-on);
+  background: var(--accent);
+}
+
+.capabilities-page__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.capabilities-page__hint {
+  max-width: calc(
+    var(--capabilities-content-width) + var(--capabilities-page-gutter) * 2
+  );
+  margin: 0 auto;
+  padding: 16px var(--capabilities-page-gutter) 0;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.capabilities-page__content {
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .capabilities-page {
+    --capabilities-page-gutter: 20px;
+  }
+
+  .capabilities-page__header {
+    padding-top: 20px;
+  }
+
+  .capabilities-page__navigation {
+    display: block;
+    padding-bottom: 16px;
+  }
+
+  .capabilities-page__label {
+    display: block;
+    margin-bottom: 12px;
+    font-size: 18px;
+  }
+
+  .capabilities-page__tabs {
+    gap: 4px;
+  }
+
+  .capabilities-page__tab {
+    padding-inline: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capabilities-page__tab {
+    transition: none;
+  }
+}

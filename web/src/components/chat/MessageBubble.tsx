@@ -1,3 +1,4 @@
+import { SHELL_VARIANT } from '../../features/rakazo-shell/flag';
 import { useState, useRef, memo, lazy, Suspense } from 'react';
 import {
   Copy,
@@ -262,6 +263,14 @@ export const MessageBubble = memo(
     const completedWorkflowRuns = message.workflow_runs?.filter(
       (run) => run.status !== 'running',
     );
+    const detailWorkflowRuns =
+      SHELL_VARIANT === 'rakazo'
+        ? completedWorkflowRuns?.filter((run) => run.status === 'completed')
+        : [];
+    const inlineWorkflowRuns =
+      SHELL_VARIANT === 'rakazo'
+        ? completedWorkflowRuns?.filter((run) => run.status !== 'completed')
+        : completedWorkflowRuns;
     const presentedMessage =
       presentedContent === message.content
         ? message
@@ -298,11 +307,27 @@ export const MessageBubble = memo(
           },
         }}
       >
+        {SHELL_VARIANT === 'rakazo' &&
+        (detailWorkflowRuns?.length || thinkingContent) ? (
+          <div className="px-4 pb-4">
+            {detailWorkflowRuns?.map((run) => (
+              <WorkflowRunCard key={run.taskId} run={run} />
+            ))}
+            {thinkingContent && (
+              <ReasoningBlock
+                content={thinkingContent}
+                durationMs={thinkingDurationMs}
+              />
+            )}
+          </div>
+        ) : null}
         {message.is_from_me && message.token_usage && (
-          <TokenUsageDisplay
-            tokenUsageJson={message.token_usage}
-            workflowRuns={completedWorkflowRuns}
-          />
+          <div className="px-4 pb-4">
+            <TokenUsageDisplay
+              tokenUsageJson={message.token_usage}
+              workflowRuns={completedWorkflowRuns}
+            />
+          </div>
         )}
       </MessageDetailsSheet>
     );
@@ -513,12 +538,12 @@ export const MessageBubble = memo(
           </div>
 
           {/* Dynamic Workflow */}
-          {completedWorkflowRuns?.map((run) => (
+          {inlineWorkflowRuns?.map((run) => (
             <WorkflowRunCard key={run.taskId} run={run} />
           ))}
 
           {/* Reasoning */}
-          {thinkingContent && (
+          {SHELL_VARIANT !== 'rakazo' && thinkingContent && (
             <ReasoningBlock
               content={thinkingContent}
               durationMs={thinkingDurationMs}
@@ -601,16 +626,30 @@ export const MessageBubble = memo(
       );
     }
 
-    // ── Chat mode (default): bubble-style layout ──
+    // Chat mode: a shared reading column for the user and their Dot.
     if (isUser) {
-      // User message: right-aligned
       return (
-        <div className="group flex justify-end mb-4">
-          <div className="flex flex-col items-end min-w-0 max-w-[75%]">
-            <div className="relative">
+        <div className="group chat-user-message mb-4">
+          <div className="chat-user-message-layout min-w-0 w-full">
+            <div className="chat-user-message-meta feishu-message-meta">
+              <span className={showAuthor ? undefined : 'sr-only'}>你</span>
+              {showTime && (
+                <span className="text-xs text-muted-foreground">{time}</span>
+              )}
+              <button
+                ref={actions}
+                onClick={handleMenuButton}
+                className="product-icon-action ml-auto"
+                title="更多"
+                aria-label="消息菜单"
+              >
+                <Ellipsis className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="feishu-message-content relative">
               {/* Image attachments */}
               {images.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-2 justify-end">
+                <div className="flex flex-wrap gap-2 mb-2">
                   {images.map((img, i) => (
                     <img
                       key={i}
@@ -625,28 +664,14 @@ export const MessageBubble = memo(
                 </div>
               )}
               {!hasOnlyImages && (
-                <div className="bg-muted text-foreground px-4 py-2.5 rounded-2xl rounded-tr-sm">
+                <div className="chat-user-message-body text-foreground">
                   <ConversationMessageBody
                     content={presentedContent}
                     bot={false}
                   />
                 </div>
               )}
-              <button
-                ref={actions}
-                onClick={handleMenuButton}
-                className="absolute -left-12 top-1/2 -translate-y-1/2 min-w-11 min-h-11 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-foreground/10 opacity-100 transition-all cursor-pointer"
-                title="更多"
-                aria-label="消息菜单"
-              >
-                <Ellipsis className="w-4 h-4" />
-              </button>
             </div>
-            {showTime && (
-              <span className="text-xs text-muted-foreground mt-1.5 mr-1">
-                {time}
-              </span>
-            )}
           </div>
 
           {lightboxState && (
@@ -677,11 +702,13 @@ export const MessageBubble = memo(
     const senderName = agentIdentity.name;
 
     return (
-      <div className="group mb-4">
-        {/* Mobile: compact avatar + name row */}
+      <div className="group chat-dot-message mb-4">
+        {/* Compact identity row shares the same speaker on every screen. */}
         <div
           className={
-            showAuthor ? 'flex items-center gap-2 mb-1.5 lg:hidden' : 'sr-only'
+            showAuthor
+              ? 'feishu-message-meta flex items-center gap-2 mb-1.5 lg:hidden'
+              : 'sr-only'
           }
         >
           {agentProfileId ? (
@@ -694,7 +721,7 @@ export const MessageBubble = memo(
                 avatar_color: agentAvatarColor,
                 avatar_shape: agentAvatarShape,
               }}
-              size="sm"
+              size="lg"
             />
           ) : (
             <EmojiAvatar
@@ -702,10 +729,10 @@ export const MessageBubble = memo(
               emoji={agentIdentity.emoji}
               color={agentIdentity.color}
               fallbackChar={agentIdentity.fallbackChar}
-              size="sm"
+              size="lg"
             />
           )}
-          <span className="text-xs text-muted-foreground font-medium">
+          <span className="chat-dot-message-author text-xs text-muted-foreground font-medium">
             {senderName}
           </span>
           {showTime && (
@@ -714,7 +741,7 @@ export const MessageBubble = memo(
         </div>
 
         {/* Desktop: horizontal avatar + content layout */}
-        <div className="lg:flex lg:gap-3">
+        <div className="feishu-chat-message-layout lg:flex lg:gap-2">
           <div
             className={
               showAuthor
@@ -732,7 +759,7 @@ export const MessageBubble = memo(
                   avatar_color: agentAvatarColor,
                   avatar_shape: agentAvatarShape,
                 }}
-                size="md"
+                size="lg"
               />
             ) : (
               <EmojiAvatar
@@ -740,7 +767,7 @@ export const MessageBubble = memo(
                 emoji={agentIdentity.emoji}
                 color={agentIdentity.color}
                 fallbackChar={agentIdentity.fallbackChar}
-                size="md"
+                size="lg"
               />
             )}
           </div>
@@ -749,11 +776,11 @@ export const MessageBubble = memo(
             <div
               className={
                 showAuthor
-                  ? 'hidden lg:flex items-center gap-2 mb-1'
+                  ? 'feishu-message-meta hidden lg:flex items-center gap-2 mb-1'
                   : 'sr-only'
               }
             >
-              <span className="text-xs text-muted-foreground font-medium">
+              <span className="chat-dot-message-author text-xs text-muted-foreground font-medium">
                 {senderName}
               </span>
               {showTime && (
@@ -761,14 +788,13 @@ export const MessageBubble = memo(
               )}
             </div>
 
-            {/* Claude-style: no card container, direct content */}
-            <div className="overflow-hidden font-serif">
-              {completedWorkflowRuns?.map((run) => (
+            <div className="feishu-chat-bubble feishu-message-content overflow-hidden font-serif">
+              {inlineWorkflowRuns?.map((run) => (
                 <WorkflowRunCard key={run.taskId} run={run} />
               ))}
 
               {/* Reasoning block — muted left border style */}
-              {thinkingContent && (
+              {SHELL_VARIANT !== 'rakazo' && thinkingContent && (
                 <ReasoningBlock
                   content={thinkingContent}
                   durationMs={thinkingDurationMs}
@@ -806,8 +832,7 @@ export const MessageBubble = memo(
               {/* Token usage */}
             </div>
 
-            {/* Action toolbar — below content, Claude-style */}
-            <div className="flex items-center gap-0.5 mt-1 opacity-100 transition-opacity">
+            <div className="feishu-message-actions flex items-center gap-0.5 mt-1 opacity-100 transition-opacity">
               <button
                 onClick={handleCopy}
                 className="min-h-11 min-w-11 px-2 rounded-md flex items-center gap-1 text-muted-foreground hover:text-foreground hover:bg-foreground/5 text-xs cursor-pointer transition-colors"

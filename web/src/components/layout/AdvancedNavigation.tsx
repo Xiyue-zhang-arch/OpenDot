@@ -14,15 +14,23 @@ import {
 } from '../ui/sheet';
 import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover';
 import { BugReportDialog } from '../common/BugReportDialog';
+import { SidebarNavigationButton } from './SidebarNavigationItem';
 
-export function AdvancedNavigation({ mobile = false }: { mobile?: boolean }) {
+export function AdvancedNavigation({
+  mobile = false,
+  active = false,
+}: {
+  mobile?: boolean;
+  active?: boolean;
+}) {
   const billing = useBillingStore((state) => state.billingEnabled),
     goals = useGoalsAvailability((state) => state.enabled);
   const [open, setOpen] = useState(false),
     [report, setReport] = useState(false);
   const trigger = (
-    <button
-      type="button"
+    <SidebarNavigationButton
+      active={active}
+      compact={mobile}
       className={
         mobile
           ? 'inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground'
@@ -32,7 +40,7 @@ export function AdvancedNavigation({ mobile = false }: { mobile?: boolean }) {
     >
       <SlidersHorizontal size={18} />
       <span className={mobile ? '' : 'nav-label'}>高级功能</span>
-    </button>
+    </SidebarNavigationButton>
   );
   const links = (
     <nav aria-label="高级功能目录">

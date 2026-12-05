@@ -17,8 +17,24 @@ const APP_BASE = (() => {
   return base;
 })();
 
+// Expose only the proxy's public identity, never credentials or query strings.
+const DEV_BACKEND_ID = (() => {
+  try {
+    const target = new URL(API_PROXY_TARGET);
+    if (!['http:', 'https:'].includes(target.protocol)) return '';
+    target.username = '';
+    target.password = '';
+    target.search = '';
+    target.hash = '';
+    return target.toString().replace(/\/$/, '');
+  } catch {
+    return '';
+  }
+})();
+
 export default defineConfig({
   base: APP_BASE,
+  define: { __OPENDOT_DEV_BACKEND_ID__: JSON.stringify(DEV_BACKEND_ID) },
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,

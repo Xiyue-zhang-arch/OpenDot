@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import '../../styles/page-header.css';
 
 export interface PageHeaderProps {
   title: string;
@@ -15,18 +16,16 @@ export function PageHeader({
   className,
 }: PageHeaderProps) {
   return (
-    <div className={cn('flex items-center justify-between gap-4', className)}>
-      <div className="min-w-0">
-        <h1 className="product-page-title">{title}</h1>
+    <div className={cn('product-page-header', className)}>
+      <div className="product-page-header__copy">
+        <h1 className="product-page-title product-page-header__title">
+          {title}
+        </h1>
         {subtitle && (
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            {subtitle}
-          </p>
+          <p className="product-page-header__subtitle">{subtitle}</p>
         )}
       </div>
-      {actions && (
-        <div className="flex items-center gap-2 shrink-0">{actions}</div>
-      )}
+      {actions && <div className="product-page-header__actions">{actions}</div>}
     </div>
   );
 }

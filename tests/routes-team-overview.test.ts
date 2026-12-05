@@ -12,6 +12,11 @@ vi.mock('../src/config.js', async (original) => ({
   GROUPS_DIR: path.join(root, 'groups'),
   WEB_SESSION_SECRET: 'local-team-overview-test-session-secret',
 }));
+// These route tests do not exercise WebSocket broadcasts; avoid starting the full app through channel imports.
+vi.mock('../src/web.js', () => ({
+  broadcastNewMessage: vi.fn(),
+  broadcastFollowUpUpdate: vi.fn(),
+}));
 const db = await import('../src/db.js'),
   groups = await import('../src/bot-groups/store.js'),
   goals = await import('../src/personal-agent/goal-store.js'),

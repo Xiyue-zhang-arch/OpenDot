@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { SettingsNav } from '../settings/SettingsNav';
 import type { SettingsTab } from '../settings/types';
+import { PocketStatusEntry } from '../../features/pocket/PocketPanel';
 import { cn } from '../../lib/utils';
 
 const SettingsDrawerContext = createContext<{
@@ -71,6 +72,12 @@ export function SettingsDrawerProvider({ children }: { children: ReactNode }) {
           returnFocus={() => {
             if (origin.current?.isConnected) origin.current.focus();
           }}
+          drawerActions={
+            <PocketStatusEntry
+              variant="drawer"
+              onBeforeOpen={() => setOpen(false)}
+            />
+          }
         />
       )}
     </SettingsDrawerContext.Provider>

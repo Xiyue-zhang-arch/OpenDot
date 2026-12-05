@@ -9,6 +9,7 @@ const controls = vi.hoisted(() => ({
   feishuImageCreate: vi.fn(),
   feishuFileCreate: vi.fn(),
   feishuChatList: vi.fn(),
+  feishuWsGetConnectionStatus: vi.fn(),
   updateChatName: vi.fn(),
   updateRegisteredGroupAvatar: vi.fn(),
   telegramSendMessage: vi.fn(),
@@ -45,6 +46,9 @@ vi.mock('@larksuiteoapi/node-sdk', () => ({
   WSClient: class {
     async start() {}
     async close() {}
+    getConnectionStatus() {
+      return controls.feishuWsGetConnectionStatus();
+    }
   },
 }));
 
@@ -106,6 +110,11 @@ beforeEach(() => {
   cleanup = [];
   controls.telegramStopPolling = null;
   vi.clearAllMocks();
+  controls.feishuWsGetConnectionStatus.mockReset();
+  controls.feishuWsGetConnectionStatus.mockReturnValue({
+    state: 'connected',
+    reconnectAttempts: 0,
+  });
   controls.feishuMessageCreate.mockResolvedValue({
     code: 0,
     data: { message_id: 'om_1' },
@@ -161,6 +170,38 @@ async function connectedTransports() {
 }
 
 describe('IM strict send acknowledgement', () => {
+  test.each(['idle', 'connecting', 'reconnecting', 'failed'])(
+    'Feishu does not report an existing %s SDK client as online',
+    async (state) => {
+      const { feishu } = await connectedTransports();
+      controls.feishuWsGetConnectionStatus.mockReturnValue({ state });
+      expect(feishu.isConnected()).toBe(false);
+    },
+  );
+
+  test('Feishu reports live connection changes and becomes offline after stop', async () => {
+    const { feishu } = await connectedTransports();
+    expect(feishu.isConnected()).toBe(true);
+    controls.feishuWsGetConnectionStatus.mockReturnValue({
+      state: 'reconnecting',
+    });
+    expect(feishu.isConnected()).toBe(false);
+    controls.feishuWsGetConnectionStatus.mockReturnValue({
+      state: 'connected',
+    });
+    expect(feishu.isConnected()).toBe(true);
+    await feishu.stop();
+    expect(feishu.isConnected()).toBe(false);
+  });
+
+  test('Feishu does not claim to be online when status inspection fails', async () => {
+    const { feishu } = await connectedTransports();
+    controls.feishuWsGetConnectionStatus.mockImplementation(() => {
+      throw new Error('status unavailable');
+    });
+    expect(feishu.isConnected()).toBe(false);
+  });
+
   test('Feishu native presentation uses post while default keeps interactive cards', async () => {
     const { feishu } = await connectedTransports();
 

@@ -20,6 +20,11 @@ vi.mock('../src/config.js', async (original) => ({
   GROUPS_DIR: path.join(root, 'groups'),
   WEB_SESSION_SECRET: 'device-nodes-local-test-session-key',
 }));
+// These route tests do not exercise WebSocket broadcasts; avoid starting the full app through channel imports.
+vi.mock('../src/web.js', () => ({
+  broadcastNewMessage: vi.fn(),
+  broadcastFollowUpUpdate: vi.fn(),
+}));
 const db = await import('../src/db.js');
 const nodes = await import('../src/personal-agent/device-store.js');
 const protocol = await import('../src/personal-agent/device-protocol.js');
@@ -130,21 +135,56 @@ function approved() {
 
 test('heartbeat advertises and safely projects KimiCU diagnosis without granting control', async () => {
   const p = approved();
-  const heartbeat = (readiness: unknown) => routes.request('/transport/heartbeat', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + p.token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ manifest_hash: p.device.manifest_hash, ready: true, kimi_readiness: readiness }),
-  });
+  const heartbeat = (readiness: unknown) =>
+    routes.request('/transport/heartbeat', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + p.token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        manifest_hash: p.device.manifest_hash,
+        ready: true,
+        kimi_readiness: readiness,
+      }),
+    });
   const browser = { state: 'connected', scopedControlAvailable: false };
   const legacy = await heartbeat(browser);
   expect(legacy.status).toBe(200);
-  expect((await legacy.json() as any).capabilities.kimi_cu_readiness).toBe(true);
-  const computer = { state: 'registered', permissions: 'unknown', scopedControlAvailable: false, doctorPermissions: { accessibility: 'reported_granted', screenRecording: 'unknown' } };
-  expect((await heartbeat({ ...browser, computerUse: computer })).status).toBe(200);
-  expect(nodes.listPersonalDevices('alice').find((device) => device.id === p.device.id)?.kimi_readiness).toEqual({ ...browser, computerUse: computer });
+  expect(((await legacy.json()) as any).capabilities.kimi_cu_readiness).toBe(
+    true,
+  );
+  const computer = {
+    state: 'registered',
+    permissions: 'unknown',
+    scopedControlAvailable: false,
+    doctorPermissions: {
+      accessibility: 'reported_granted',
+      screenRecording: 'unknown',
+    },
+  };
+  expect((await heartbeat({ ...browser, computerUse: computer })).status).toBe(
+    200,
+  );
+  expect(
+    nodes
+      .listPersonalDevices('alice')
+      .find((device) => device.id === p.device.id)?.kimi_readiness,
+  ).toEqual({ ...browser, computerUse: computer });
   expect(nodes.listPersonalDevices('bob')).toEqual([]);
-  expect((await heartbeat({ ...browser, computerUse: { ...computer, scopedControlAvailable: true } })).status).toBe(400);
-  expect(nodes.listPersonalDevices('alice').find((device) => device.id === p.device.id)?.kimi_readiness).toEqual({ ...browser, computerUse: computer });
+  expect(
+    (
+      await heartbeat({
+        ...browser,
+        computerUse: { ...computer, scopedControlAvailable: true },
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    nodes
+      .listPersonalDevices('alice')
+      .find((device) => device.id === p.device.id)?.kimi_readiness,
+  ).toEqual({ ...browser, computerUse: computer });
 });
 function binding(p: ReturnType<typeof approved>) {
   const id = randomUUID();

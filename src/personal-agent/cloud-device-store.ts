@@ -29,7 +29,6 @@ import {
   DeviceManifestSchema,
   DevicePathSchema,
   deviceDigest,
-  deviceTextDigest,
   type DeviceBinding,
 } from './device-protocol.js';
 import {

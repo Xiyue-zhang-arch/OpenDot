@@ -39,7 +39,10 @@ import {
   cancelMcpApprovalsForGrant,
 } from './mcp-approval-store.js';
 import type { McpDispatchConnection } from '../mcp-client.js';
-import { findDeviceMcpGrant } from './device-store.js';
+import {
+  findDeviceMcpGrant,
+  validateDeviceMcpStartup,
+} from './device-store.js';
 import { DeviceMcpConnection } from './device-mcp-connection.js';
 import type { McpCapabilityImpact } from './mcp-capability-lifecycle.js';
 
@@ -422,6 +425,52 @@ function validate(row: McpSessionConsent) {
       pi: { ...definition.pi!, tools: binding.tools },
     },
   };
+}
+
+/** Reconstruct a device binding exclusively from the stored consent and live
+ * authority. The caller must authenticate ownerId. This is not approval to
+ * dispatch a tool, and must be re-read at every later authority boundary. */
+export function requireActiveDeviceMcpBinding(
+  sessionId: string,
+  ownerId: string,
+  consentId: string,
+) {
+  const row = listSessionMcpConsents(sessionId, ownerId).find(
+    (entry) => entry.id === consentId && entry.state === 'active',
+  );
+  if (!row) throw new Error('Active MCP consent unavailable');
+  const { binding, definition } = validate(row);
+  const location = definition.pi!.location;
+  if (location.kind !== 'device' || !binding.device_grant_id)
+    throw new Error('Device MCP consent unavailable');
+  const grant = findDeviceMcpGrant(
+    ownerId,
+    sessionId,
+    location.node_id,
+    binding.server_id,
+    binding.tools,
+    row.expires_at,
+    binding.device_grant_id,
+  );
+  const startup = validateDeviceMcpStartup({
+    version: 2,
+    capability: 'mcp.start',
+    id: row.id,
+    consent_id: row.id,
+    owner_id: ownerId,
+    workspace_jid: binding.workspace_jid,
+    session_id: sessionId,
+    dot_id: binding.dot_id,
+    node_id: location.node_id,
+    device_grant_id: grant.id,
+    manifest_hash: grant.manifest_hash,
+    server_id: binding.server_id,
+    configuration_digest: binding.configuration_digest,
+    declaration_digest: grant.declaration_digest,
+    tools: binding.tools,
+    expires_at: row.expires_at,
+  });
+  return { startup, allowImages: grant.allow_images === 1 };
 }
 
 /** Runs only after the caller owns the actual Pi database lease. Catalog

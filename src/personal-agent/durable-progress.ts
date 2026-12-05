@@ -6,6 +6,7 @@ export type DurableLiveHint = {
   retrying: boolean;
   tools: { name: string; status: string }[];
   queueLength: number;
+  queueDigest?: string;
 };
 
 export type DurableProgress = {
@@ -16,6 +17,8 @@ export type DurableProgress = {
   toolStatus: string | null;
   retrying: boolean;
   pendingApprovals: number;
+  /** Opaque digest of the native queue; never includes its content. */
+  queueDigest?: string;
   /** Latest terminal failure; null once a newer input is admitted. */
   failure?: import('./durable-failure.js').DurableFailure | null;
 };
@@ -48,8 +51,20 @@ export function durableProgressFromLive(
     toolStatus: current?.status ?? null,
     retrying: live.retrying,
     pendingApprovals,
+    ...(live.queueDigest ? { queueDigest: live.queueDigest } : {}),
     failure,
   };
+}
+
+/** A cached native hint proves queue state only for the revision it observed. */
+export function fenceDurableQueueDigest(
+  progress: DurableProgress | undefined,
+  hintRevision: number | undefined,
+  currentRevision: number,
+): DurableProgress | undefined {
+  if (!progress || hintRevision === currentRevision) return progress;
+  const { queueDigest: _ignored, ...withoutQueueDigest } = progress;
+  return withoutQueueDigest;
 }
 
 export type DurableView = {

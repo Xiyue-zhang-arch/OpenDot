@@ -6,10 +6,13 @@ import type {
   BotGroupSnapshot,
 } from '../../../../src/bot-groups/types';
 import { BotIdentityAvatar } from '../../components/common/BotIdentityAvatar';
+import { EmojiAvatar } from '../../components/common/EmojiAvatar';
+import { useAuthStore } from '../../stores/auth';
 import { memberIdentity } from '../../components/common/bot-avatar/product-state';
 import { MessageDetailsSheet } from '../../components/chat/MessageDetailsSheet';
 import { api } from '../../api/client';
 import { showToast } from '../../utils/toast';
+import '../../styles/message-actions.css';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -35,6 +38,9 @@ export function GroupConversationMessage({
   const [details, setDetails] = useState(false);
   const [savingFeedback, setSavingFeedback] = useState(false);
   const actions = useRef<HTMLButtonElement>(null);
+  const user = useAuthStore((state) => state.user);
+  const ownIdentity =
+    message.author_id === actor && user?.id === actor ? user : null;
   const author =
     message.author_kind === 'user' && message.author_id === actor
       ? '你'
@@ -71,14 +77,14 @@ export function GroupConversationMessage({
       data-author-kind={message.author_kind}
       data-self={message.author_kind === 'user' && message.author_id === actor}
     >
-      <div className="flex min-h-11 items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="group-message-meta flex min-h-11 items-center justify-between gap-2 text-xs text-muted-foreground">
         {!grouped ? (
-          <span className="inline-flex items-center gap-2">
+          <span className="group-message-author inline-flex items-center gap-2">
             {message.author_kind === 'bot' && (
               <Link
                 to={'/bots?profile=' + encodeURIComponent(message.author_id)}
                 aria-label={'打开 ' + message.author_name + ' 的聊天'}
-                className="inline-flex size-11 shrink-0 items-center justify-center"
+                className="group-message-avatar-link inline-flex size-11 shrink-0 items-center justify-center"
               >
                 <BotIdentityAvatar
                   bot={
@@ -97,11 +103,22 @@ export function GroupConversationMessage({
                       ? 'thinking'
                       : 'idle'
                   }
-                  size="xs"
+                  size="lg"
                 />
               </Link>
             )}
-            {author}
+            {message.author_kind === 'user' && (
+              <span className="feishu-group-person-avatar" aria-hidden="true">
+                <EmojiAvatar
+                  size="lg"
+                  imageUrl={ownIdentity?.avatar_url}
+                  emoji={ownIdentity?.avatar_emoji}
+                  color={ownIdentity?.avatar_color}
+                  fallbackChar={message.author_name?.[0]}
+                />
+              </span>
+            )}
+            <span className="group-message-author-name">{author}</span>
           </span>
         ) : (
           <span className="sr-only">{author}</span>
@@ -118,6 +135,7 @@ export function GroupConversationMessage({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
+            className="message-actions-popup"
             align="end"
             onCloseAutoFocus={(event) => {
               if (details) event.preventDefault();
@@ -152,7 +170,7 @@ export function GroupConversationMessage({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {children}
+      <div className="group-message-content">{children}</div>
       <MessageDetailsSheet
         open={details}
         onOpenChange={setDetails}

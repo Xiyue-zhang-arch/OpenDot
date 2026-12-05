@@ -1,0 +1,548 @@
+/* The reference's slate application rail and independent white message list.
+   Only desktop shell composition changes; phone drawers keep their contract. */
+.feishu-app-navigation {
+  --feishu-rail-bg: #484f67;
+  --feishu-rail-fg: #f5f6fb;
+  display: flex;
+  flex: 0 0 176px;
+  width: 176px;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 8px 12px;
+  background: var(--feishu-rail-bg);
+  color: var(--feishu-rail-fg);
+  font-family: var(--font-interface);
+}
+
+.dark .feishu-app-navigation {
+  --feishu-rail-bg: #272c3c;
+  --feishu-rail-fg: #e4e8f2;
+}
+
+.feishu-app-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+
+.feishu-account-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.feishu-account-trigger > div,
+.feishu-account-trigger > span {
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.feishu-app-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.feishu-app-create {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  margin-left: auto;
+  border-radius: 8px;
+  color: #dce0eb;
+}
+
+.feishu-app-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid rgb(22 29 49 / 0.32);
+  border-radius: 8px;
+  background: rgb(28 35 55 / 0.2);
+  color: #f0f2f9;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.feishu-app-search kbd {
+  margin-left: 2px;
+  font-family: inherit;
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.feishu-app-destinations,
+.feishu-app-bottom {
+  display: grid;
+  gap: 5px;
+}
+
+.feishu-app-bottom {
+  margin-top: auto;
+}
+
+/* Every app destination shares one rule, including the advanced trigger. */
+.product-shell .feishu-app-navigation .product-nav-link {
+  display: flex;
+  position: relative;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  gap: 11px;
+  border-radius: 9px;
+  color: #e6e9f2;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.feishu-app-navigation .product-nav-link > svg {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+  color: #bfc7db;
+}
+
+.product-shell .feishu-app-navigation .product-nav-link:hover,
+.feishu-app-create:hover,
+.feishu-account-trigger:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.product-shell .feishu-app-navigation .product-nav-link[aria-current='page'] {
+  background: #727b98;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.feishu-app-navigation .product-nav-link[aria-current='page'] > svg {
+  color: #b7c9ff;
+}
+
+.dark .feishu-app-navigation .product-nav-link[aria-current='page'] {
+  background: #48526d;
+}
+
+.feishu-app-navigation :is(button, a):focus-visible {
+  outline: 2px solid #afc6ff;
+  outline-offset: 2px;
+}
+
+.feishu-unread-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding-inline: 5px;
+  border-radius: 20px;
+  background: #ee5757;
+  color: #fff;
+  font-size: 11px;
+}
+
+.feishu-app-user-name {
+  overflow: hidden;
+  padding: 6px 12px 0;
+  color: #c4ccdf;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.product-shell .product-sidebar-nav.feishu-conversation-list {
+  width: 304px;
+  gap: 4px;
+  padding: 10px 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.feishu-list-heading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding-inline: 6px 2px;
+}
+
+.feishu-list-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.product-shell .feishu-conversation-list .conversation-search {
+  min-height: 36px;
+  margin: 0 4px 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--surface-hover);
+}
+
+.feishu-conversation-list .rakazo-sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 9px;
+  color: var(--text-tertiary);
+}
+
+.feishu-conversation-list .rakazo-sidebar-search input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--text-primary);
+  outline: none;
+  font-size: 12px;
+}
+
+.feishu-dot-shortcuts {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 6px 4px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.feishu-dot-shortcuts:empty {
+  display: none;
+}
+
+.feishu-dot-shortcuts > button {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 5px;
+  width: 60px;
+  min-height: 64px;
+  padding: 5px 3px;
+  border-radius: 8px;
+}
+
+.feishu-dot-shortcuts > button:hover {
+  background: var(--brand-50);
+}
+
+.feishu-dot-shortcuts > button[aria-pressed='true'] {
+  background: var(--brand-50);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.feishu-dot-shortcuts > button[aria-pressed='true'] > span:last-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.feishu-dot-shortcuts > button > span:last-child {
+  max-width: 54px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.product-shell .feishu-conversation-list .product-nav-section {
+  margin: 10px 8px 4px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.product-shell
+  .product-sidebar-nav.feishu-conversation-list
+  .feishu-conversation-row {
+  min-height: 72px;
+  margin: 1px 0;
+  padding: 10px;
+  gap: 11px;
+  border-radius: 8px;
+}
+
+.product-shell
+  .product-sidebar-nav.feishu-conversation-list
+  .feishu-conversation-row[aria-current='page'] {
+  background: #e6edff;
+  color: var(--fg-strong);
+  font-weight: 400;
+}
+
+.dark
+  .product-shell
+  .product-sidebar-nav.feishu-conversation-list
+  .feishu-conversation-row[aria-current='page'] {
+  background: #253653;
+}
+
+.feishu-conversation-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feishu-conversation-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.feishu-conversation-headline > .feishu-conversation-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.feishu-conversation-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feishu-conversation-time {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.product-shell .feishu-conversation-list .feishu-conversation-row:hover {
+  background: var(--surface-hover);
+}
+
+.product-shell
+  .feishu-conversation-list
+  .feishu-conversation-row[aria-current='page']:hover {
+  background: var(--brand-50);
+}
+
+.feishu-conversation-list
+  :is(
+    .feishu-conversation-row,
+    .feishu-dot-shortcuts > button,
+    .feishu-list-heading > button,
+    .rakazo-sidebar-search > button,
+    .feishu-search-state > button
+  ):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.feishu-conversation-list .conversation-search:focus-within {
+  box-shadow: 0 0 0 2px var(--brand-50);
+}
+
+.feishu-conversation-list .rakazo-sidebar-search > button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+}
+
+.feishu-conversation-list .rakazo-sidebar-search > button:hover {
+  background: var(--bg);
+  color: var(--fg-strong);
+}
+
+.feishu-search-state {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 9px;
+  margin: 14px 8px 20px;
+  padding: 24px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  color: var(--text-tertiary);
+  text-align: center;
+  white-space: normal;
+}
+
+.feishu-search-state > svg {
+  margin-bottom: 3px;
+  color: var(--text-tertiary);
+}
+
+.feishu-search-state > p {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.feishu-search-state > span {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.feishu-search-state > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.feishu-search-state > button:hover {
+  background: var(--brand-50);
+}
+
+.feishu-row-kind {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #edf1ff;
+  color: #5477d6;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.feishu-conversation-list .feishu-conversation-row .conversation-rail-preview {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 3px 0 0;
+  padding: 0;
+  overflow: hidden;
+  clip: auto;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.feishu-group-avatar,
+.feishu-session-avatar {
+  display: inline-flex;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #e1eaff;
+  color: #4875df;
+}
+
+.feishu-session-avatar {
+  background: #e8f0f2;
+  color: #529395;
+}
+
+.feishu-conversation-list .conversation-rail-list {
+  scrollbar-width: thin;
+  scrollbar-gutter: auto;
+}
+
+.feishu-conversation-list .rail-workspaces {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .feishu-app-navigation {
+    flex-basis: 64px;
+    width: 64px;
+    align-items: center;
+    padding-inline: 6px;
+  }
+
+  .feishu-app-identity {
+    justify-content: center;
+  }
+
+  .feishu-app-name,
+  .feishu-app-create,
+  .feishu-app-search > span,
+  .feishu-app-navigation .nav-label,
+  .feishu-app-user-name {
+    display: none;
+  }
+
+  .feishu-app-search {
+    width: 44px;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .feishu-app-destinations,
+  .feishu-app-bottom {
+    width: 100%;
+  }
+
+  .product-shell .feishu-app-navigation .product-nav-link {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .feishu-unread-count {
+    position: absolute;
+    top: 3px;
+    right: 0;
+    min-width: 16px;
+    height: 16px;
+    margin: 0;
+    padding-inline: 3px;
+    font-size: 9px;
+  }
+
+  .product-shell .product-sidebar-nav.feishu-conversation-list {
+    width: 260px;
+  }
+}
+
+@media (pointer: coarse) {
+  .feishu-app-search,
+  .feishu-app-create {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .feishu-conversation-list .rakazo-sidebar-search > button,
+  .feishu-search-state > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

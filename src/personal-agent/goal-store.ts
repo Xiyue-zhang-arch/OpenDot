@@ -381,6 +381,7 @@ export function patchPersonalGoal(
   ownerId: string,
   id: string,
   raw: unknown,
+  afterUpdate?: () => void,
 ): PersonalGoal {
   const input = GoalPatchSchema.parse(raw);
   return db().transaction(() => {
@@ -439,6 +440,7 @@ export function patchPersonalGoal(
       status: next.status,
       revision: goal.revision + 1,
     });
+    afterUpdate?.();
     return requireGoal(ownerId, id);
   })();
 }
@@ -977,7 +979,8 @@ export function unstartedAutomaticGoalTasks(): {
     .prepare(
       `SELECT gt.task_id,gt.goal_id FROM personal_goal_tasks gt JOIN personal_goals g ON g.id=gt.goal_id
     JOIN product_session_runtimes r ON r.session_id=g.session_id AND r.runtime_kind='pi-durable' AND r.state!='blocked'
-    WHERE gt.automatic=1 AND g.status='pending' AND NOT EXISTS (SELECT 1 FROM task_runs t WHERE t.task_id=gt.task_id)`,
+    WHERE gt.automatic=1 AND g.status='pending' AND NOT EXISTS (SELECT 1 FROM task_runs t WHERE t.task_id=gt.task_id)
+      AND NOT EXISTS (SELECT 1 FROM routine_confirmation_receipts rr WHERE rr.task_id=gt.task_id AND rr.goal_id=gt.goal_id)`,
     )
     .all() as { task_id: string; goal_id: string }[];
 }

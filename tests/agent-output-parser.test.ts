@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { PassThrough } from 'node:stream';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   classifyProviderLimitNotice,
@@ -8,9 +11,15 @@ import {
   createStdoutParserState,
   createStderrState,
   attachStdoutHandler,
+  attachStderrHandler,
+  OutputAdmission,
+  handleSuccessClose,
+  handleTimeoutClose,
+  writeRunLog,
   handleNonZeroExit,
 } from '../src/agent-output-parser.js';
 import type { ContainerOutput } from '../src/container-runner.js';
+import { logger } from '../src/logger.js';
 
 describe('isProviderFailureResult — positive (genuine Claude limit notices)', () => {
   test('detects Claude extra-usage exhaustion returned as final text', () => {
@@ -590,4 +599,432 @@ describe('attachStdoutHandler — framed output parsing (marker collision)', () 
     expect(out[1].result).toBe('final');
     expect(out[1].newSessionId).toBe('sid-xyz');
   });
+});
+
+test('authority denial drops buffered and queued sensitive output and stays terminal', async () => {
+  const stdout = new PassThrough(),
+    stderr = new PassThrough();
+  const out = createStdoutParserState(),
+    err = createStderrState();
+  let allowed = true,
+    denials = 0;
+  let unblock!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  const seen: string[] = [];
+  const admission = new OutputAdmission(
+    () => allowed,
+    () => {
+      denials++;
+    },
+  );
+  attachStdoutHandler(stdout, out, {
+    groupName: 'fixture',
+    label: 'Container',
+    admission,
+    resetTimeout: () => {},
+    onOutput: async (value) => {
+      seen.push(String(value.result));
+      await wait;
+    },
+  });
+  attachStderrHandler(stderr, err, 'fixture', { container: 'fixture' }, out);
+  const frame = (value: string) =>
+    `---MINICLAW_OUTPUT_START---${JSON.stringify({ status: 'success', result: value })}---MINICLAW_OUTPUT_END---`;
+  stdout.write(frame('first'));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  stdout.write(frame('queued-private'));
+  allowed = false;
+  stdout.write('late-secret');
+  stderr.write('late-stderr-secret');
+  unblock();
+  await out.outputChain;
+  expect(seen).toEqual(['first']);
+  expect(out.admissionDenied).toBe(true);
+  expect(out.stdout).toBe('');
+  expect(out.parseBuffer).toBe('');
+  expect(err.admissionDenied).toBe(true);
+  expect(err.stderr).toBe('');
+  allowed = true;
+  stdout.write(frame('must-not-resume'));
+  stderr.write('must-not-resume');
+  await out.outputChain;
+  expect(seen).toEqual(['first']);
+  expect(out.stdout).toBe('');
+  expect(err.stderr).toBe('');
+  expect(denials).toBe(1);
+  stdout.end();
+  stderr.end();
+});
+
+test('denial on stderr fences stdout, callbacks and later close exactly once', async () => {
+  const stdout = new PassThrough(),
+    stderr = new PassThrough();
+  const out = createStdoutParserState(),
+    err = createStderrState();
+  let allowed = true,
+    denials = 0;
+  const admission = new OutputAdmission(
+    () => allowed,
+    () => {
+      denials++;
+    },
+  );
+  const seen: string[] = [];
+  attachStdoutHandler(stdout, out, {
+    groupName: 'fixture',
+    label: 'Container',
+    admission,
+    resetTimeout: () => {},
+    onOutput: async (value) => {
+      seen.push(String(value.result));
+    },
+  });
+  attachStderrHandler(stderr, err, 'fixture', { container: 'fixture' }, out);
+  stdout.write('earlier-sensitive-output');
+  allowed = false;
+  stderr.write('denied-sensitive-stderr');
+  allowed = true;
+  stdout.write(
+    `---MINICLAW_OUTPUT_START---${JSON.stringify({ status: 'success', result: 'must-not-send', newSessionId: 'must-not-save' })}---MINICLAW_OUTPUT_END---`,
+  );
+  await out.outputChain;
+  expect(seen).toEqual([]);
+  expect(out.stdout).toBe('');
+  expect(err.stderr).toBe('');
+  expect(out.admissionDenied).toBe(true);
+  expect(err.admissionDenied).toBe(true);
+  expect(denials).toBe(1);
+  const results: ContainerOutput[] = [];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'output-admission-'));
+  try {
+    const ctx = {
+      groupName: 'fixture',
+      label: 'Container',
+      filePrefix: 'container',
+      identifier: 'fixture',
+      logsDir: root,
+      input: { prompt: 'fixture', isMain: false },
+      stdoutState: out,
+      stderrState: err,
+      onOutput: async () => {},
+      resolvePromise: (value: ContainerOutput) => {
+        results.push(value);
+      },
+      startTime: Date.now(),
+      timeoutMs: 1000,
+    };
+    expect(handleTimeoutClose(ctx, 0, 1, false)).toBe(true);
+    expect(results).toEqual([
+      {
+        status: 'error',
+        result: null,
+        error: 'Runner output authority unavailable',
+      },
+    ]);
+    const log = writeRunLog(ctx, 1, 1);
+    expect(fs.readFileSync(log, 'utf8')).not.toContain('sensitive');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  stdout.end();
+  stderr.end();
+});
+
+test('gated run logs omit raw output even before a later denial', () => {
+  const stdout = new PassThrough(),
+    stderr = new PassThrough();
+  const out = createStdoutParserState(),
+    err = createStderrState();
+  const admission = new OutputAdmission(
+    () => true,
+    () => {},
+  );
+  attachStdoutHandler(stdout, out, {
+    groupName: 'fixture',
+    label: 'Container',
+    admission,
+    resetTimeout: () => {},
+  });
+  attachStderrHandler(stderr, err, 'fixture', { container: 'fixture' }, out);
+  stdout.write('raw-home-private');
+  stderr.write('raw-home-error');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'output-log-gate-'));
+  try {
+    const log = writeRunLog(
+      {
+        groupName: 'fixture',
+        label: 'Container',
+        filePrefix: 'container',
+        identifier: 'fixture',
+        logsDir: root,
+        input: { prompt: 'private-prompt', isMain: false },
+        stdoutState: out,
+        stderrState: err,
+        resolvePromise: () => {},
+        startTime: Date.now(),
+        timeoutMs: 1000,
+      },
+      1,
+      1,
+    );
+    const content = fs.readFileSync(log, 'utf8');
+    expect(content).not.toContain('raw-home-private');
+    expect(content).not.toContain('raw-home-error');
+    expect(content).not.toContain('private-prompt');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  stdout.end();
+  stderr.end();
+});
+
+test('queued output denial changes a pending successful close to an error', async () => {
+  const stream = new PassThrough(),
+    out = createStdoutParserState(),
+    err = createStderrState();
+  let allowed = true,
+    unblock!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  const admission = new OutputAdmission(
+    () => allowed,
+    () => {},
+  );
+  attachStdoutHandler(stream, out, {
+    groupName: 'fixture',
+    label: 'Container',
+    admission,
+    resetTimeout: () => {},
+    onOutput: async () => {
+      await wait;
+    },
+  });
+  attachStderrHandler(
+    new PassThrough(),
+    err,
+    'fixture',
+    { container: 'fixture' },
+    out,
+  );
+  const frame = `---MINICLAW_OUTPUT_START---${JSON.stringify({ status: 'success', result: 'private', newSessionId: 'old' })}---MINICLAW_OUTPUT_END---`;
+  stream.write(frame);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  stream.write(frame);
+  let resolveResult!: (value: ContainerOutput) => void;
+  const result = new Promise<ContainerOutput>((resolve) => {
+    resolveResult = resolve;
+  });
+  const ctx = {
+    groupName: 'fixture',
+    label: 'Container',
+    filePrefix: 'container',
+    identifier: 'fixture',
+    logsDir: os.tmpdir(),
+    input: { prompt: 'fixture', isMain: false },
+    stdoutState: out,
+    stderrState: err,
+    onOutput: async () => {},
+    resolvePromise: resolveResult,
+    startTime: Date.now(),
+    timeoutMs: 1000,
+  };
+  handleSuccessClose(ctx, 1);
+  allowed = false;
+  unblock();
+  expect(await result).toEqual({
+    status: 'error',
+    result: null,
+    error: 'Runner output authority unavailable',
+  });
+  expect(out.stdout).toBe('');
+  expect(out.newSessionId).toBeUndefined();
+  stream.end();
+});
+
+test('stderr refuses a purported shared gate when stdout has none', () => {
+  const stream = new PassThrough();
+  expect(() =>
+    attachStderrHandler(
+      stream,
+      createStderrState(),
+      'fixture',
+      { container: 'fixture' },
+      createStdoutParserState(),
+    ),
+  ).toThrow('Shared output admission unavailable');
+  stream.end();
+});
+
+test('gated legacy parse failures and stderr diagnostics omit private text', () => {
+  const errors = vi.spyOn(logger, 'error').mockImplementation(() => {});
+  const warnings = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+  const debug = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+  const level = vi.spyOn(logger, 'isLevelEnabled').mockReturnValue(true);
+  const stdout = new PassThrough(),
+    stderr = new PassThrough();
+  const out = createStdoutParserState(),
+    err = createStderrState();
+  const admission = new OutputAdmission(
+    () => true,
+    () => {},
+  );
+  const results: ContainerOutput[] = [];
+  try {
+    attachStdoutHandler(stdout, out, {
+      groupName: 'fixture',
+      label: 'Container',
+      admission,
+      resetTimeout: () => {},
+    });
+    attachStderrHandler(stderr, err, 'fixture', { container: 'fixture' }, out);
+    stdout.write('non-json-private-home-data');
+    stderr.write('[agent-runner:warn] private-stderr-data');
+    const ctx = {
+      groupName: 'fixture',
+      label: 'Container',
+      filePrefix: 'container',
+      identifier: 'fixture',
+      logsDir: os.tmpdir(),
+      input: { prompt: 'fixture', isMain: false },
+      stdoutState: out,
+      stderrState: err,
+      resolvePromise: (value: ContainerOutput) => {
+        results.push(value);
+      },
+      startTime: Date.now(),
+      timeoutMs: 1000,
+    };
+    handleSuccessClose(ctx, 1);
+    expect(results).toEqual([
+      {
+        status: 'error',
+        result: null,
+        error: 'Failed to parse container output',
+      },
+    ]);
+    const logs = JSON.stringify([
+      errors.mock.calls,
+      warnings.mock.calls,
+      debug.mock.calls,
+    ]);
+    expect(logs).not.toContain('non-json-private-home-data');
+    expect(logs).not.toContain('private-stderr-data');
+    expect(warnings).not.toHaveBeenCalled();
+    expect(debug).not.toHaveBeenCalled();
+  } finally {
+    errors.mockRestore();
+    warnings.mockRestore();
+    debug.mockRestore();
+    level.mockRestore();
+    stdout.end();
+    stderr.end();
+  }
+});
+
+test('ungated stderr warning keeps its existing diagnostics', () => {
+  const warnings = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+  const stderr = new PassThrough();
+  try {
+    attachStderrHandler(stderr, createStderrState(), 'fixture', {
+      container: 'fixture',
+    });
+    stderr.write('[agent-runner:warn] ordinary-diagnostic');
+    expect(JSON.stringify(warnings.mock.calls)).toContain(
+      'ordinary-diagnostic',
+    );
+  } finally {
+    warnings.mockRestore();
+    stderr.end();
+  }
+});
+
+test('gated successful and interrupted completions do not log model-supplied session IDs', async () => {
+  const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+  const admission = new OutputAdmission(
+    () => true,
+    () => {},
+  );
+  const stdout = new PassThrough(),
+    stderr = new PassThrough();
+  const out = createStdoutParserState(),
+    err = createStderrState();
+  const frame = `---MINICLAW_OUTPUT_START---${JSON.stringify({ status: 'success', result: 'ok', newSessionId: 'private-model-session' })}---MINICLAW_OUTPUT_END---`;
+  try {
+    attachStdoutHandler(stdout, out, {
+      groupName: 'fixture',
+      label: 'Container',
+      admission,
+      resetTimeout: () => {},
+      onOutput: async () => {},
+    });
+    attachStderrHandler(stderr, err, 'fixture', { container: 'fixture' }, out);
+    stdout.write(frame);
+    await out.outputChain;
+    const makeContext = (resolvePromise: (value: ContainerOutput) => void) => ({
+      groupName: 'fixture',
+      label: 'Container',
+      filePrefix: 'container',
+      identifier: 'fixture',
+      logsDir: os.tmpdir(),
+      input: { prompt: 'fixture', isMain: false },
+      stdoutState: out,
+      stderrState: err,
+      onOutput: async () => {},
+      resolvePromise,
+      startTime: Date.now(),
+      timeoutMs: 1000,
+    });
+    const success = new Promise<ContainerOutput>((resolve) =>
+      handleSuccessClose(makeContext(resolve), 1),
+    );
+    expect((await success).status).toBe('success');
+    const interrupted = new Promise<ContainerOutput>((resolve) => {
+      expect(
+        handleNonZeroExit(makeContext(resolve), 137, null, 1, '/tmp/unused'),
+      ).toBe(true);
+    });
+    expect((await interrupted).status).toBe('success');
+    expect(JSON.stringify(info.mock.calls)).not.toContain(
+      'private-model-session',
+    );
+  } finally {
+    info.mockRestore();
+    stdout.end();
+    stderr.end();
+  }
+});
+
+test('gated output callback errors do not enter diagnostic logs', async () => {
+  const errors = vi.spyOn(logger, 'error').mockImplementation(() => {});
+  const stdout = new PassThrough();
+  const out = createStdoutParserState();
+  const admission = new OutputAdmission(
+    () => true,
+    () => {},
+  );
+  try {
+    attachStdoutHandler(stdout, out, {
+      groupName: 'fixture',
+      label: 'Container',
+      admission,
+      resetTimeout: () => {},
+      onOutput: async () => {
+        throw new Error('private-callback-payload');
+      },
+    });
+    stdout.write(
+      `---MINICLAW_OUTPUT_START---${JSON.stringify({ status: 'success', result: 'fixture' })}---MINICLAW_OUTPUT_END---`,
+    );
+    await out.outputChain;
+    expect(errors).toHaveBeenCalled();
+    expect(JSON.stringify(errors.mock.calls)).not.toContain(
+      'private-callback-payload',
+    );
+  } finally {
+    errors.mockRestore();
+    stdout.end();
+  }
 });

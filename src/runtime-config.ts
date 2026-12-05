@@ -5,6 +5,8 @@ import os from 'os';
 
 import { ASSISTANT_NAME, DATA_DIR } from './config.js';
 import { logger } from './logger.js';
+import { createConnectionRevisionTracker } from './personal-agent/computer-tasks/connection-revision.js';
+import { syncDirectory } from './personal-agent/private-file-storage.js';
 
 const MAX_FIELD_LENGTH = 2000;
 const CURRENT_CONFIG_VERSION = 3;
@@ -20,7 +22,10 @@ const OFFICIAL_CLAUDE_PROFILE_ID = '__official__';
  * 0o600 创建，rename 后再次 chmod 防御 APFS 上 mode 不跟随 inode 的边角情况。
  */
 function writeSecretFile(targetPath: string, data: string): void {
-  const tmp = `${targetPath}.tmp`;
+  const tmp =
+    targetPath === CLAUDE_CONFIG_FILE
+      ? `${targetPath}.${crypto.randomUUID()}.tmp`
+      : `${targetPath}.tmp`;
   // 先 unlink stale tmp，避免 fs.writeFileSync 在文件已存在时复用旧 mode
   // (Node 文档：mode 仅在 on-create 时应用)。残留 0o644 会让我们这次写入
   // 落到 0o644 ciphertext，rename 后即便 chmod 0o600 也有 race 窗口。
@@ -682,7 +687,10 @@ function buildConfig(
   };
 }
 
+let providerWriteKey: Buffer | undefined;
+let providerPrewriteKey: Buffer | undefined;
 function getOrCreateEncryptionKey(): Buffer {
+  if (providerWriteKey) return providerWriteKey;
   fs.mkdirSync(CLAUDE_CONFIG_DIR, { recursive: true });
 
   if (fs.existsSync(CLAUDE_CONFIG_KEY_FILE)) {
@@ -693,15 +701,40 @@ function getOrCreateEncryptionKey(): Buffer {
   }
 
   const key = crypto.randomBytes(32);
-  fs.writeFileSync(CLAUDE_CONFIG_KEY_FILE, key.toString('hex') + '\n', {
-    encoding: 'utf-8',
-    mode: 0o600,
-  });
-  return key;
+  const tmp = `${CLAUDE_CONFIG_KEY_FILE}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, key.toString('hex') + '\n', {
+      encoding: 'utf-8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+    try {
+      fs.linkSync(tmp, CLAUDE_CONFIG_KEY_FILE);
+    } catch (err: any) {
+      if (err?.code !== 'EEXIST') throw err;
+    }
+  } finally {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* best effort */
+    }
+  }
+  const published = Buffer.from(
+    fs.readFileSync(CLAUDE_CONFIG_KEY_FILE, 'utf8').trim(),
+    'hex',
+  );
+  if (published.length !== 32) throw new Error('Invalid encryption key file');
+  return published;
 }
 
 function encryptSecrets(payload: SecretPayload): EncryptedSecrets {
   const key = getOrCreateEncryptionKey();
+  if (!providerWriteKey) {
+    if (providerPrewriteKey && !providerPrewriteKey.equals(key))
+      throw new Error('Provider encryption key changed');
+    providerPrewriteKey = Buffer.from(key);
+  }
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
 
@@ -797,17 +830,22 @@ function decryptChannelSecret<T>(secrets: EncryptedSecrets): T {
   return JSON.parse(decrypted) as T;
 }
 
+const HOST_PRIVATE_PURPOSES = [
+  'mcp.call.arguments',
+  'mcp.call.result',
+  'mcp.attachment',
+  'computer.home.checkpoint',
+  'observability.langfuse.credentials',
+  'mem0.owner.credential',
+  'mem0.recall.snapshot',
+  'mem0.capture.intent',
+  'smart_home.provider.credentials',
+] as const;
+
 export type HostPrivateScope = {
   ownerId: string;
   recordId: string;
-  purpose:
-    | 'mcp.call.arguments'
-    | 'mcp.call.result'
-    | 'mcp.attachment'
-    | 'observability.langfuse.credentials'
-    | 'mem0.owner.credential'
-    | 'mem0.recall.snapshot'
-    | 'mem0.capture.intent';
+  purpose: (typeof HOST_PRIVATE_PURPOSES)[number];
 };
 function privateScopeAad(scope: HostPrivateScope): Buffer {
   if (
@@ -815,15 +853,7 @@ function privateScopeAad(scope: HostPrivateScope): Buffer {
     scope.ownerId.length > 256 ||
     !scope.recordId ||
     scope.recordId.length > 256 ||
-    ![
-      'mcp.call.arguments',
-      'mcp.call.result',
-      'mcp.attachment',
-      'observability.langfuse.credentials',
-      'mem0.owner.credential',
-      'mem0.recall.snapshot',
-      'mem0.capture.intent',
-    ].includes(scope.purpose)
+    !HOST_PRIVATE_PURPOSES.includes(scope.purpose)
   )
     throw new Error('Private storage scope unavailable');
   return Buffer.from(
@@ -835,10 +865,31 @@ function privateScopeAad(scope: HostPrivateScope): Buffer {
     ]),
   );
 }
+/** Ensure a Home checkpoint key is durable before committing its ciphertext.
+ * Existing records require the original key; never create it while reading. */
+function homeEncryptionKey(create: boolean, sync = true): Buffer {
+  if (create) getOrCreateEncryptionKey();
+  // Windows FlushFileBuffers requires a writable handle. Reads never create or
+  // require write access to an existing key.
+  const fd = fs.openSync(CLAUDE_CONFIG_KEY_FILE, sync ? 'r+' : 'r');
+  try {
+    const raw = fs.readFileSync(fd, 'utf-8').trim();
+    if (!/^[0-9a-f]{64}$/i.test(raw))
+      throw new Error('Invalid encryption key file');
+    if (!sync) return Buffer.from(raw, 'hex');
+    fs.fsyncSync(fd);
+    syncDirectory(CLAUDE_CONFIG_DIR);
+    syncDirectory(path.dirname(CLAUDE_CONFIG_DIR));
+    return Buffer.from(raw, 'hex');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 /** Host-only sensitive records, bound to owner, record and purpose with GCM AAD. */
 export function sealHostPrivateJson(
   scope: HostPrivateScope,
   value: unknown,
+  options?: { requireExistingHomeKey?: boolean },
 ): string {
   const aad = privateScopeAad(scope);
   const plaintext = Buffer.from(JSON.stringify(value));
@@ -847,7 +898,9 @@ export function sealHostPrivateJson(
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv(
     'aes-256-gcm',
-    getOrCreateEncryptionKey(),
+    scope.purpose === 'computer.home.checkpoint'
+      ? homeEncryptionKey(!options?.requireExistingHomeKey)
+      : getOrCreateEncryptionKey(),
     iv,
   );
   cipher.setAAD(aad);
@@ -882,7 +935,9 @@ export function openHostPrivateJson(
       throw new Error();
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
-      getOrCreateEncryptionKey(),
+      scope.purpose === 'computer.home.checkpoint'
+        ? homeEncryptionKey(false, false)
+        : getOrCreateEncryptionKey(),
       Buffer.from(row.iv, 'base64'),
     );
     decipher.setAAD(privateScopeAad(scope));
@@ -1113,10 +1168,99 @@ function normalizeStoredState(
   };
 }
 
-function readStoredState(): ClaudeStoredStateV3Resolved | null {
-  if (!fs.existsSync(CLAUDE_CONFIG_FILE)) return null;
+// Synchronous callers keep their exact read snapshot until the write. Under the
+// cross-process fence a stale read conflicts instead of losing another update.
+class ProviderConfigurationConflict extends Error {}
+type ProviderFileSnapshot = { content: Buffer | null; identity: string | null };
+let providerReadSnapshot: ProviderFileSnapshot | undefined;
+function providerFileSnapshot(): ProviderFileSnapshot {
+  let before: fs.BigIntStats;
   try {
-    const content = fs.readFileSync(CLAUDE_CONFIG_FILE, 'utf-8');
+    before = fs.statSync(CLAUDE_CONFIG_FILE, { bigint: true });
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') return { content: null, identity: null };
+    throw err;
+  }
+  try {
+    const content = fs.readFileSync(CLAUDE_CONFIG_FILE);
+    const after = fs.statSync(CLAUDE_CONFIG_FILE, { bigint: true });
+    const identity = (s: fs.BigIntStats) =>
+      `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+    if (identity(before) !== identity(after))
+      throw new ProviderConfigurationConflict(
+        'Provider configuration changed; retry',
+      );
+    return { content, identity: identity(after) };
+  } catch (err: any) {
+    if (err?.code === 'ENOENT')
+      throw new ProviderConfigurationConflict(
+        'Provider configuration changed; retry',
+      );
+    throw err;
+  }
+}
+
+function readProviderFile(): string | null {
+  providerPrewriteKey = undefined;
+  providerReadSnapshot = providerFileSnapshot();
+  return providerReadSnapshot.content?.toString('utf8') ?? null;
+}
+function assertProviderSnapshot(): void {
+  const now = providerFileSnapshot();
+  const expected = providerReadSnapshot;
+  if (
+    !expected ||
+    now.identity !== expected.identity ||
+    (now.content === null) !== (expected.content === null) ||
+    (now.content && expected.content && !now.content.equals(expected.content))
+  )
+    throw new ProviderConfigurationConflict(
+      'Provider configuration changed; retry',
+    );
+}
+function writeProviderState(fn: () => void): void {
+  computerConnectionRevisions.invalidate();
+  fs.mkdirSync(CLAUDE_CONFIG_DIR, { recursive: true });
+  const lock = `${CLAUDE_CONFIG_FILE}.write-lock`;
+  try {
+    fs.mkdirSync(lock, { mode: 0o700 });
+  } catch (err: any) {
+    if (err?.code === 'EEXIST')
+      throw new ProviderConfigurationConflict(
+        'Provider configuration busy; retry',
+      );
+    throw err;
+  }
+  let success = false;
+  try {
+    assertProviderSnapshot();
+    providerWriteKey = getOrCreateEncryptionKey();
+    if (providerPrewriteKey && !providerPrewriteKey.equals(providerWriteKey))
+      throw new Error('Provider encryption key changed');
+    fn();
+    providerReadSnapshot = providerFileSnapshot();
+    success = true;
+  } finally {
+    providerWriteKey = undefined;
+    providerPrewriteKey = undefined;
+    if (!success) providerReadSnapshot = undefined;
+    fs.rmdirSync(lock);
+  }
+}
+function assertProviderWriteKey(): void {
+  if (!providerWriteKey) throw new Error('Provider write key unavailable');
+  const key = Buffer.from(
+    fs.readFileSync(CLAUDE_CONFIG_KEY_FILE, 'utf8').trim(),
+    'hex',
+  );
+  if (key.length !== 32 || !key.equals(providerWriteKey))
+    throw new Error('Provider encryption key changed');
+}
+
+function readStoredState(): ClaudeStoredStateV3Resolved | null {
+  try {
+    const content = readProviderFile();
+    if (content === null) return null;
     const parsed = JSON.parse(content) as Record<string, unknown>;
 
     if (parsed.version === 3) {
@@ -1194,33 +1338,66 @@ function readStoredState(): ClaudeStoredStateV3Resolved | null {
       { err, file: CLAUDE_CONFIG_FILE },
       'Failed to read Claude provider config, falling back to defaults',
     );
+    providerReadSnapshot = undefined;
+    if (err instanceof ProviderConfigurationConflict) throw err;
     return null;
   }
 }
 
-function writeStoredState(state: ClaudeStoredStateV3Resolved): void {
-  const normalized = normalizeStoredState(state);
-  const payload: StoredClaudeProviderConfigV3 = {
-    version: CURRENT_CONFIG_VERSION,
-    activeProfileId: normalized.activeProfileId,
-    profiles: normalized.profiles,
-    official: {
-      updatedAt: normalized.officialUpdatedAt || new Date().toISOString(),
-      secrets: encryptSecrets({
-        anthropicAuthToken: '',
-        anthropicApiKey: normalized.officialSecrets.anthropicApiKey,
-        claudeCodeOauthToken: normalized.officialSecrets.claudeCodeOauthToken,
-        claudeOAuthCredentials:
-          normalized.officialSecrets.claudeOAuthCredentials,
-      }),
-      ...(Object.keys(normalized.officialCustomEnv || {}).length > 0
-        ? { customEnv: normalized.officialCustomEnv }
-        : {}),
-    },
-  };
+// Process-scoped, fail-closed identity for future ComputerTask admission.
+// It is not wired to dispatch; restart, external writes or restore invalidate it.
+const computerConnectionRevisions = createConnectionRevisionTracker(
+  CLAUDE_CONFIG_FILE,
+  CLAUDE_CONFIG_KEY_FILE,
+);
 
-  fs.mkdirSync(CLAUDE_CONFIG_DIR, { recursive: true });
-  writeSecretFile(CLAUDE_CONFIG_FILE, JSON.stringify(payload, null, 2) + '\n');
+export function computerConnectionRevision(providerId: string): string {
+  const revision = computerConnectionRevisions.read();
+  const parsed = JSON.parse(
+    fs.readFileSync(CLAUDE_CONFIG_FILE, 'utf8'),
+  ) as StoredClaudeProviderConfigV5;
+  if (
+    parsed.version !== 5 ||
+    !parsed.providers.some((p) => p.id === providerId && p.enabled)
+  )
+    throw new Error('Computer model connection unavailable');
+  // A second check rejects a replacement between the two reads. This is not a
+  // dispatch lock; execution must serialize and revalidate with provider writes.
+  if (computerConnectionRevisions.read() !== revision)
+    throw new Error('Computer model connection changed');
+  return revision;
+}
+
+function writeStoredState(state: ClaudeStoredStateV3Resolved): void {
+  writeProviderState(() => {
+    const normalized = normalizeStoredState(state);
+    const payload: StoredClaudeProviderConfigV3 = {
+      version: CURRENT_CONFIG_VERSION,
+      activeProfileId: normalized.activeProfileId,
+      profiles: normalized.profiles,
+      official: {
+        updatedAt: normalized.officialUpdatedAt || new Date().toISOString(),
+        secrets: encryptSecrets({
+          anthropicAuthToken: '',
+          anthropicApiKey: normalized.officialSecrets.anthropicApiKey,
+          claudeCodeOauthToken: normalized.officialSecrets.claudeCodeOauthToken,
+          claudeOAuthCredentials:
+            normalized.officialSecrets.claudeOAuthCredentials,
+        }),
+        ...(Object.keys(normalized.officialCustomEnv || {}).length > 0
+          ? { customEnv: normalized.officialCustomEnv }
+          : {}),
+      },
+    };
+
+    fs.mkdirSync(CLAUDE_CONFIG_DIR, { recursive: true });
+    assertProviderSnapshot();
+    assertProviderWriteKey();
+    writeSecretFile(
+      CLAUDE_CONFIG_FILE,
+      JSON.stringify(payload, null, 2) + '\n',
+    );
+  });
 }
 
 // ─── V5 模型配置 Read / Write / CRUD ───────────────────────────
@@ -1394,9 +1571,9 @@ function readStoredStateV4(): {
   balancing: BalancingConfig;
   defaultProviderId: string | null;
 } | null {
-  if (!fs.existsSync(CLAUDE_CONFIG_FILE)) return null;
   try {
-    const content = fs.readFileSync(CLAUDE_CONFIG_FILE, 'utf-8');
+    const content = readProviderFile();
+    if (content === null) return null;
     const parsed = JSON.parse(content) as Record<string, unknown>;
 
     if (parsed.version === 5) {
@@ -1472,6 +1649,8 @@ function readStoredStateV4(): {
       { err, file: CLAUDE_CONFIG_FILE },
       'Failed to read Claude model configuration V5',
     );
+    providerReadSnapshot = undefined;
+    if (err instanceof ProviderConfigurationConflict) throw err;
     return null;
   }
 }
@@ -1481,16 +1660,22 @@ function writeStoredStateV4(
   balancing: BalancingConfig,
   defaultProviderId?: string | null,
 ): void {
-  const payload: StoredClaudeProviderConfigV5 = {
-    version: 5,
-    providers: providers.map(toStoredProviderV4),
-    defaultProviderId: resolveDefaultProviderId(providers, defaultProviderId),
-    balancing,
-    updatedAt: new Date().toISOString(),
-  };
+  writeProviderState(() => {
+    const payload: StoredClaudeProviderConfigV5 = {
+      version: 5,
+      providers: providers.map(toStoredProviderV4),
+      defaultProviderId: resolveDefaultProviderId(providers, defaultProviderId),
+      balancing,
+      updatedAt: new Date().toISOString(),
+    };
 
-  fs.mkdirSync(CLAUDE_CONFIG_DIR, { recursive: true });
-  writeSecretFile(CLAUDE_CONFIG_FILE, JSON.stringify(payload, null, 2) + '\n');
+    fs.mkdirSync(CLAUDE_CONFIG_DIR, { recursive: true });
+    const serialized = JSON.stringify(payload, null, 2) + '\n';
+    assertProviderSnapshot();
+    assertProviderWriteKey();
+    writeSecretFile(CLAUDE_CONFIG_FILE, serialized);
+    computerConnectionRevisions.record(serialized, providerWriteKey!);
+  });
 }
 
 // ─── V5 公开 API ─────────────────────────────────────────────
@@ -1861,65 +2046,7 @@ export function resolveProviderById(
   };
 }
 
-// ─── V3 compat layer (used by remaining V3 code paths) ───────────
-
-function resolveActiveProfile(
-  state: ClaudeStoredStateV3Resolved,
-): ClaudeStoredProfileResolved {
-  if (isOfficialClaudeMode(state.activeProfileId)) {
-    return {
-      mode: 'official',
-      profile: null,
-      officialSecrets: state.officialSecrets,
-      officialUpdatedAt: state.officialUpdatedAt,
-    };
-  }
-
-  const active =
-    state.profiles.find((item) => item.id === state.activeProfileId) ||
-    state.profiles[0];
-  if (!active) {
-    return {
-      mode: 'official',
-      profile: null,
-      officialSecrets: state.officialSecrets,
-      officialUpdatedAt: state.officialUpdatedAt,
-    };
-  }
-
-  const profile = fromStoredProfile(active);
-  return {
-    mode: 'third_party',
-    profile,
-    officialSecrets: state.officialSecrets,
-    officialUpdatedAt: state.officialUpdatedAt,
-  };
-}
-
-function readStoredConfig(): ClaudeProviderConfig | null {
-  const state = readStoredState();
-  if (!state) return null;
-  const resolved = resolveActiveProfile(state);
-  if (resolved.mode === 'official' || !resolved.profile) {
-    return buildOfficialClaudeProviderConfig(
-      resolved.officialSecrets,
-      resolved.officialUpdatedAt,
-    );
-  }
-
-  return buildConfig(
-    {
-      anthropicBaseUrl: resolved.profile.anthropicBaseUrl,
-      anthropicAuthToken: resolved.profile.anthropicAuthToken,
-      anthropicApiKey: resolved.officialSecrets.anthropicApiKey,
-      claudeCodeOauthToken: resolved.officialSecrets.claudeCodeOauthToken,
-      claudeOAuthCredentials:
-        resolved.officialSecrets.claudeOAuthCredentials ?? null,
-      anthropicModel: resolved.profile.anthropicModel,
-    },
-    resolved.profile.updatedAt || resolved.officialUpdatedAt,
-  );
-}
+// ─── Environment defaults ─────────────────────────────────────
 
 function defaultsFromEnv(): ClaudeProviderConfig {
   const raw = {

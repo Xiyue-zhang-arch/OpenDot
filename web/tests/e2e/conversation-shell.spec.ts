@@ -122,9 +122,28 @@ test('Chief opens the authorized existing conversation; one rail and a measured 
           .getByRole('button', { name: '展开上下文面板', exact: true })
           .click();
         if (!mobile) {
-          const opened = await geometry(page);
-          expect(opened.x).toBeCloseTo(initial.x, 0);
-          expect(opened.width).toBeCloseTo(initial.width, 0);
+          const isNewShell = await page
+            .locator('[data-shell-variant="rakazo"]')
+            .count();
+          if (isNewShell) {
+            const panel = page.locator('.private-context[aria-hidden="false"]');
+            await expect(panel).toBeVisible();
+            await expect
+              .poll(async () => {
+                const dock = await page
+                  .locator('[data-composer-dock]')
+                  .boundingBox();
+                const aside = await panel.boundingBox();
+                return !!dock && !!aside && dock.x + dock.width <= aside.x + 1;
+              })
+              .toBe(true);
+            const opened = await geometry(page);
+            expect(opened.canvasBottom - opened.bottom).toBeLessThanOrEqual(16);
+          } else {
+            const opened = await geometry(page);
+            expect(opened.x).toBeCloseTo(initial.x, 0);
+            expect(opened.width).toBeCloseTo(initial.width, 0);
+          }
           await page
             .getByRole('button', { name: '收起上下文面板', exact: true })
             .click();

@@ -157,6 +157,10 @@ export function MessageList({
   );
   const parentRef = useRef<HTMLDivElement>(null);
   const scrollStateRef = useRef({ autoScroll: true, atTop: false });
+  // A near-bottom scroll event from layout or smooth animation is not consent
+  // to resume following after the reader deliberately moved toward history.
+  const readingIntentRef = useRef(false);
+  const returnToBottomStartRef = useRef<number | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [atTop, setAtTop] = useState(false);
   const prevMessageCount = useRef(timelineMessages.length);
@@ -335,6 +339,38 @@ export function MessageList({
     };
   }, [virtualizer]);
 
+  // Record a reader's intent before the browser's scroll event. A resize or
+  // pending initial/smooth correction can otherwise race that event.
+  const beginReading = useCallback(() => {
+    const parent = parentRef.current;
+    if (!parent || parent.scrollHeight <= parent.clientHeight + 1) return;
+    if (Date.now() < smoothScrollUntilRef.current) {
+      parent.scrollTo({ top: parent.scrollTop, behavior: 'instant' });
+    }
+    smoothScrollUntilRef.current = 0;
+    readingIntentRef.current = true;
+    returnToBottomStartRef.current = null;
+    if (scrollStateRef.current.autoScroll) {
+      scrollStateRef.current.autoScroll = false;
+      setAutoScroll(false);
+    }
+  }, []);
+
+  const allowFollowAtBottom = useCallback(() => {
+    const parent = parentRef.current;
+    if (!parent || !readingIntentRef.current) return;
+    const gap = parent.scrollHeight - parent.scrollTop - parent.clientHeight;
+    if (gap <= 0) {
+      readingIntentRef.current = false;
+      returnToBottomStartRef.current = null;
+      scrollStateRef.current.autoScroll = true;
+      setAutoScroll(true);
+    } else {
+      // A downward gesture alone does not mean the reader has reached bottom.
+      returnToBottomStartRef.current = parent.scrollTop;
+    }
+  }, []);
+
   // Detect at-bottom (autoScroll) and at-top (loadMore) via the scroll event.
   // Critically, this fires only on actual scroll events — not when scrollHeight
   // grows during streaming with scrollTop unchanged. So content growth never
@@ -345,6 +381,104 @@ export function MessageList({
     const parent = parentRef.current;
     if (!parent) return;
 
+    const nestedCanScroll = (
+      target: EventTarget | null,
+      direction: 'up' | 'down',
+    ) => {
+      let node = target instanceof Element ? target : null;
+      while (node && node !== parent) {
+        const overflow = getComputedStyle(node).overflowY;
+        if (overflow === 'auto' || overflow === 'scroll') {
+          if (direction === 'up' && node.scrollTop > 0) return true;
+          if (
+            direction === 'down' &&
+            node.scrollTop + node.clientHeight < node.scrollHeight - 1
+          )
+            return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || !event.deltaY) return;
+      const direction = event.deltaY < 0 ? 'up' : 'down';
+      if (nestedCanScroll(event.target, direction)) return;
+      if (direction === 'up') beginReading();
+      else allowFollowAtBottom();
+    };
+    let touchY: number | null = null;
+    const touchStart = (event: TouchEvent) => {
+      touchY = event.touches.length === 1 ? event.touches[0].clientY : null;
+    };
+    const touchMove = (event: TouchEvent) => {
+      const y = event.touches.length === 1 ? event.touches[0].clientY : null;
+      if (y === null || touchY === null) {
+        touchY = y;
+        return;
+      }
+      const delta = y - touchY;
+      if (Math.abs(delta) > 2) {
+        const direction = delta > 0 ? 'up' : 'down';
+        if (
+          !event.defaultPrevented &&
+          !nestedCanScroll(event.target, direction)
+        ) {
+          if (direction === 'up') beginReading();
+          else allowFollowAtBottom();
+        }
+        touchY = y;
+      }
+    };
+    let scrollbarY: number | null = null;
+    const pointerDown = (event: PointerEvent) => {
+      const scrollbarWidth = parent.offsetWidth - parent.clientWidth;
+      if (
+        event.pointerType === 'mouse' &&
+        event.target === parent &&
+        scrollbarWidth > 0 &&
+        event.clientX >= parent.getBoundingClientRect().right - scrollbarWidth
+      ) {
+        scrollbarY = event.clientY;
+        beginReading();
+      }
+    };
+    const pointerMove = (event: PointerEvent) => {
+      if (scrollbarY === null || event.pointerType !== 'mouse') return;
+      if (event.clientY > scrollbarY) allowFollowAtBottom();
+      else if (event.clientY < scrollbarY) beginReading();
+      scrollbarY = event.clientY;
+    };
+    const pointerEnd = () => {
+      scrollbarY = null;
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        (event.target instanceof HTMLElement && event.target.isContentEditable)
+      )
+        return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('button, a, [role="button"]')
+      )
+        return;
+      if (
+        ['ArrowUp', 'PageUp', 'Home'].includes(event.key) ||
+        (event.key === ' ' && event.shiftKey)
+      )
+        beginReading();
+      else if (
+        ['ArrowDown', 'PageDown', 'End'].includes(event.key) ||
+        event.key === ' '
+      )
+        allowFollowAtBottom();
+    };
     const handleScroll = () => {
       // While a programmatic smooth scroll is animating, ignore intermediate
       // scroll events — they would briefly set autoScroll=false mid-animation
@@ -358,12 +492,23 @@ export function MessageList({
         scrollHeight !== viewportSize.current.content
       )
         return;
-      const isAtBottom = scrollHeight - scrollTop - clientHeight < 10;
+      const gap = scrollHeight - scrollTop - clientHeight;
+      const isAtBottom = gap < 10;
+      if (
+        gap <= 1 &&
+        readingIntentRef.current &&
+        returnToBottomStartRef.current !== null &&
+        scrollTop > returnToBottomStartRef.current
+      ) {
+        readingIntentRef.current = false;
+        returnToBottomStartRef.current = null;
+      }
+      const shouldFollow = isAtBottom && !readingIntentRef.current;
       const isAtTop = scrollTop < 50;
 
-      if (scrollStateRef.current.autoScroll !== isAtBottom) {
-        scrollStateRef.current.autoScroll = isAtBottom;
-        setAutoScroll(isAtBottom);
+      if (scrollStateRef.current.autoScroll !== shouldFollow) {
+        scrollStateRef.current.autoScroll = shouldFollow;
+        setAutoScroll(shouldFollow);
       }
       if (scrollStateRef.current.atTop !== isAtTop) {
         scrollStateRef.current.atTop = isAtTop;
@@ -376,15 +521,40 @@ export function MessageList({
     };
 
     parent.addEventListener('scroll', handleScroll);
-    return () => parent.removeEventListener('scroll', handleScroll);
-  }, [hasMore, loading, onLoadMore, groupJid]);
+    parent.addEventListener('wheel', wheel, { passive: true });
+    parent.addEventListener('touchstart', touchStart, { passive: true });
+    parent.addEventListener('touchmove', touchMove, { passive: true });
+    parent.addEventListener('keydown', keydown);
+    parent.addEventListener('pointerdown', pointerDown);
+    window.addEventListener('pointermove', pointerMove);
+    window.addEventListener('pointerup', pointerEnd);
+    window.addEventListener('pointercancel', pointerEnd);
+    return () => {
+      parent.removeEventListener('scroll', handleScroll);
+      parent.removeEventListener('wheel', wheel);
+      parent.removeEventListener('touchstart', touchStart);
+      parent.removeEventListener('touchmove', touchMove);
+      parent.removeEventListener('keydown', keydown);
+      parent.removeEventListener('pointerdown', pointerDown);
+      window.removeEventListener('pointermove', pointerMove);
+      window.removeEventListener('pointerup', pointerEnd);
+      window.removeEventListener('pointercancel', pointerEnd);
+    };
+  }, [
+    hasMore,
+    loading,
+    onLoadMore,
+    groupJid,
+    beginReading,
+    allowFollowAtBottom,
+  ]);
 
   // 新消息自动滚到底部
   useEffect(() => {
     if (autoScroll && timelineMessages.length > prevMessageCount.current) {
       requestAnimationFrame(() => {
         const parent = parentRef.current;
-        if (!parent) return;
+        if (!parent || !scrollStateRef.current.autoScroll) return;
         smoothScrollUntilRef.current = Date.now() + SMOOTH_SCROLL_LOCK_MS;
         parent.scrollTo({ top: parent.scrollHeight, behavior: 'smooth' });
         scheduleSmoothCatchUp();
@@ -396,11 +566,15 @@ export function MessageList({
   // 外部触发滚到底部（发送消息后）
   useEffect(() => {
     if (scrollTrigger && scrollTrigger > 0) {
+      // Sending is an explicit request to follow the new message. A subsequent
+      // reader gesture can still cancel the queued correction.
+      readingIntentRef.current = false;
+      returnToBottomStartRef.current = null;
       scrollStateRef.current.autoScroll = true;
       setAutoScroll(true);
       requestAnimationFrame(() => {
         const parent = parentRef.current;
-        if (!parent) return;
+        if (!parent || !scrollStateRef.current.autoScroll) return;
         smoothScrollUntilRef.current = Date.now() + SMOOTH_SCROLL_LOCK_MS;
         parent.scrollTo({ top: parent.scrollHeight, behavior: 'smooth' });
         scheduleSmoothCatchUp();
@@ -424,6 +598,7 @@ export function MessageList({
       let handle: number;
       const correct = (depth: number) => {
         handle = requestAnimationFrame(() => {
+          if (!scrollStateRef.current.autoScroll) return;
           if (parentRef.current) {
             parentRef.current.scrollTop = parentRef.current.scrollHeight;
           }
@@ -512,10 +687,13 @@ export function MessageList({
   }, [hasStreaming, agentId, groupJid, scheduleSmoothCatchUp]);
 
   const scrollToTop = useCallback(() => {
+    beginReading();
     parentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [beginReading]);
 
   const scrollToBottom = useCallback(() => {
+    readingIntentRef.current = false;
+    returnToBottomStartRef.current = null;
     scrollStateRef.current.autoScroll = true;
     setAutoScroll(true);
     smoothScrollUntilRef.current = Date.now() + SMOOTH_SCROLL_LOCK_MS;
@@ -538,7 +716,7 @@ export function MessageList({
           className={
             displayMode === 'compact'
               ? 'mx-auto px-4 min-w-0'
-              : 'max-w-4xl mx-auto px-4 min-w-0'
+              : 'conversation-transcript-content max-w-4xl mx-auto px-4 min-w-0'
           }
         >
           {loading && hasMore && (
@@ -729,6 +907,7 @@ export function MessageList({
                         avatar_url: agentAvatarUrl,
                         avatar_emoji: agentAvatarEmoji,
                         avatar_color: agentAvatarColor,
+                        avatar_shape: agentAvatarShape,
                       }}
                       size="lg"
                       state={agentAvatarState}
@@ -844,12 +1023,13 @@ export function MessageList({
 
       {/* Floating scroll buttons */}
       {showScrollButtons && (
-        <div className="absolute right-4 bottom-4 flex flex-col gap-1.5">
+        <div className="conversation-scroll-actions absolute right-4 bottom-4 flex flex-col gap-1.5">
           {!atTop && (
             <button
               onClick={scrollToTop}
-              className="w-8 h-8 rounded-full bg-foreground/5 backdrop-blur-sm flex items-center justify-center text-muted-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all cursor-pointer"
+              className="size-11 md:size-8 rounded-full bg-foreground/5 backdrop-blur-sm flex items-center justify-center text-muted-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all cursor-pointer"
               title="回到顶部"
+              aria-label="回到顶部"
             >
               <ChevronUp className="w-4 h-4" />
             </button>
@@ -857,8 +1037,9 @@ export function MessageList({
           {!autoScroll && (
             <button
               onClick={scrollToBottom}
-              className="w-8 h-8 rounded-full bg-foreground/5 backdrop-blur-sm flex items-center justify-center text-muted-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all cursor-pointer"
+              className="size-11 md:size-8 rounded-full bg-foreground/5 backdrop-blur-sm flex items-center justify-center text-muted-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all cursor-pointer"
               title="回到底部"
+              aria-label="回到底部"
             >
               <ChevronDown className="w-4 h-4" />
             </button>

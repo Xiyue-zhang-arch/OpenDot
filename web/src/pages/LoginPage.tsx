@@ -1,7 +1,8 @@
 import { appIconUrl } from '../utils/brand';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2, Globe, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Github, Loader2, Sparkles } from 'lucide-react';
+import { ProductOverview } from '../components/landing/ProductOverview';
 import { useAuthStore } from '../stores/auth';
 import { LogoLoading } from '../components/common/LogoLoading';
 import { api } from '../api/client';
@@ -143,305 +144,383 @@ export function LoginPage() {
     return <LogoLoading full />;
   }
 
+  const openSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+      block: 'start',
+    });
+  };
+
   return (
-    <div className="landing-page min-h-screen bg-background overflow-y-auto relative">
-      {/* ── Top nav bar ── */}
-      <header className="relative z-10 flex items-center justify-between px-6 py-4 lg:px-12">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl overflow-hidden">
-            <img
-              src={appIconUrl}
-              alt="OpenDot"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <span className="text-lg font-semibold text-foreground tracking-tight">
-            OpenDot
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="landing-page">
+      <header className="landing-header">
+        <div className="landing-nav">
           <a
-            href="https://github.com/helsome/OpenDot"
+            className="landing-brand"
+            href="https://github.com/Xiyue-zhang-arch/OpenDot"
             target="_blank"
             rel="noopener noreferrer"
+            aria-label="OpenDot 开源项目"
           >
-            <Button variant="ghost" size="sm">
-              <Globe className="size-4" />
-              <span className="hidden sm:inline">GitHub</span>
-            </Button>
+            <img src={appIconUrl} alt="" />
+            <span>OpenDot</span>
+            <span className="landing-brand-caption">个人 AI 工作台</span>
           </a>
+          <nav className="landing-nav-links" aria-label="产品导航">
+            <button type="button" onClick={() => openSection('capabilities')}>
+              产品能力
+            </button>
+            <button type="button" onClick={() => openSection('scenarios')}>
+              使用场景
+            </button>
+          </nav>
+          <div className="landing-nav-actions">
+            <a
+              className="landing-github"
+              href="https://github.com/Xiyue-zhang-arch/OpenDot"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Github size={17} />
+              <span>GitHub</span>
+            </a>
+            <Button type="button" onClick={() => openSection('account')}>
+              进入工作台
+              <ArrowRight size={15} />
+            </Button>
+          </div>
         </div>
       </header>
 
-      {/* ── Hero + Auth section ── */}
-      <main className="relative z-10 px-5 sm:px-6 lg:px-12 pt-4 pb-8 lg:pt-16 lg:pb-16 flex-1 flex items-start lg:items-center">
-        <div className="mx-auto max-w-6xl w-full">
-          {/* Mobile: card-first compact layout / Desktop: side-by-side */}
-          <div className="flex flex-col-reverse lg:grid lg:grid-cols-2 gap-8 lg:gap-20 items-center lg:items-start lg:pt-12">
-            {/* Left: Hero text — below card on mobile */}
-            <div className="text-center lg:text-left">
+      <main>
+        <section className="landing-hero" aria-labelledby="landing-heading">
+          <div className="landing-hero-inner">
+            <div className="landing-hero-copy">
               <div className="landing-badge">
-                <Sparkles className="size-3.5" />
-                <span>Powered by Pi Agent Runtime</span>
+                <Sparkles size={14} />
+                <span>你的 AI 助手，也可以成为你的团队</span>
               </div>
-
-              <h1 className="mt-4 lg:mt-6 text-3xl sm:text-4xl lg:text-4xl font-medium text-foreground tracking-tight leading-[1.1]">
-                你的私有
+              <h1 id="landing-heading">
+                把想法交给 AI，
                 <br />
-                <span className="landing-emphasis">个人 AI 助手</span>
+                <span className="landing-emphasis">把时间留给自己。</span>
               </h1>
-
-              <p className="mt-4 lg:mt-6 text-sm sm:text-base lg:text-lg text-muted-foreground leading-relaxed max-w-lg mx-auto lg:mx-0">
-                把目标交给你的 Dot，让团队持续推进。
-                随时查看进展、处理授权，在自己的设备间继续对话。
+              <p className="landing-hero-description">
+                对话、文件、工具和多位助手，在同一个工作台里协作。
+                <br className="landing-desktop-break" />
+                由你掌握每一步进展与授权。
               </p>
-
-              {/* Stats — hidden on small mobile to save space */}
-              <div className="mt-6 lg:mt-8 hidden sm:flex items-center justify-center lg:justify-start gap-6 lg:gap-8">
-                <div>
-                  <div className="text-xl lg:text-2xl font-medium text-foreground">
-                    5+
-                  </div>
-                  <div className="text-xs text-muted-foreground">接入渠道</div>
-                </div>
-                <div className="w-px h-8 bg-border" />
-                <div>
-                  <div className="text-xl lg:text-2xl font-medium text-foreground">
-                    Docker
-                  </div>
-                  <div className="text-xs text-muted-foreground">安全隔离</div>
-                </div>
-                <div className="w-px h-8 bg-border" />
-                <div>
-                  <div className="text-xl lg:text-2xl font-medium text-foreground">
-                    24/7
-                  </div>
-                  <div className="text-xs text-muted-foreground">自主运行</div>
-                </div>
+              <div className="landing-hero-actions">
+                <Button
+                  type="button"
+                  size="lg"
+                  onClick={() => openSection('account')}
+                >
+                  开始使用 OpenDot
+                  <ArrowRight size={17} />
+                </Button>
+                <button
+                  className="landing-text-action"
+                  type="button"
+                  onClick={() => openSection('scenarios')}
+                >
+                  看看它能做什么
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+              <div className="landing-assurances">
+                {['自主部署', '多模型接入', '多渠道协作'].map((item) => (
+                  <span key={item}>
+                    <Check size={15} />
+                    {item}
+                  </span>
+                ))}
+              </div>
+              <div className="landing-hero-note">
+                <span className="landing-note-line" />
+                <span>少一些重复操作，多一些专注创造。</span>
               </div>
             </div>
 
-            {/* Right: Auth card — shown first on mobile */}
-            <div className="flex justify-center lg:justify-end w-full">
-              <div className="landing-auth-surface w-full max-w-sm">
-                {/* Logo */}
-                <div className="flex justify-center mb-4 lg:mb-5">
-                  <div className="w-12 h-12 lg:w-14 lg:h-14 rounded-2xl overflow-hidden">
-                    <img
-                      src={appIconUrl}
-                      alt="OpenDot"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                </div>
-
-                <h2 className="text-lg lg:text-xl font-semibold text-foreground text-center mb-1">
-                  {tab === 'login' ? '欢迎回来' : '注册新账户'}
-                </h2>
-                <p className="text-muted-foreground text-xs lg:text-sm text-center mb-5 lg:mb-6">
-                  {tab === 'login'
-                    ? '登录以继续使用 OpenDot'
-                    : regStatus.requireInviteCode
-                      ? '需要邀请码才能注册'
-                      : '创建你的账户'}
-                </p>
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="mb-4 p-3 bg-error-bg border border-error/30 rounded-lg text-left"
+            <section
+              className="landing-auth-surface"
+              id="account"
+              aria-labelledby="account-heading"
+            >
+              <div className="landing-auth-brand">
+                <img src={appIconUrl} alt="" />
+                <span>与 OpenDot 一起，开始今天的工作</span>
+              </div>
+              <h2 id="account-heading">
+                {tab === 'login' ? '欢迎回来' : '创建你的账户'}
+              </h2>
+              <p className="landing-auth-description">
+                {tab === 'login'
+                  ? '登录你的工作台，继续上一次的灵感。'
+                  : regStatus.requireInviteCode
+                    ? '输入邀请码，开启你的 AI 工作台。'
+                    : '让你的第一个 AI 助手准备就绪。'}
+              </p>
+              <div className="landing-auth-tabs" aria-label="账户操作">
+                <button
+                  type="button"
+                  aria-pressed={tab === 'login'}
+                  onClick={() => switchTab('login')}
+                >
+                  登录
+                </button>
+                {regStatus.allowRegistration && (
+                  <button
+                    type="button"
+                    aria-pressed={tab === 'register'}
+                    onClick={() => switchTab('register')}
                   >
-                    <p className="text-sm text-error">{error}</p>
-                  </div>
+                    注册
+                  </button>
                 )}
+              </div>
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-4 p-3 bg-error-bg border border-error/30 rounded-lg text-left"
+                >
+                  <p className="text-sm text-error">{error}</p>
+                </div>
+              )}
 
-                {/* ── Login form ── */}
-                {tab === 'login' && (
-                  <>
-                    <form onSubmit={handleLogin} className="text-left">
-                      <div className="mb-3 lg:mb-4">
-                        <Label
-                          htmlFor="login-username"
-                          className="mb-1.5 text-sm"
-                        >
-                          用户名
-                        </Label>
-                        <Input
-                          id="login-username"
-                          name="username"
-                          type="text"
-                          {...usernameInputProps}
-                          value={loginUsername}
-                          onChange={(e) => setLoginUsername(e.target.value)}
-                          placeholder="请输入用户名"
-                          required
-                          autoFocus
-                          className="h-9 bg-background/50"
-                        />
-                      </div>
-
-                      <div className="mb-5 lg:mb-6">
-                        <Label
-                          htmlFor="login-password"
-                          className="mb-1.5 text-sm"
-                        >
-                          密码
-                        </Label>
-                        <Input
-                          id="login-password"
-                          name="password"
-                          type="password"
-                          {...exactTextInputProps}
-                          autoComplete="current-password"
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          placeholder="请输入密码"
-                          required
-                          className="h-9 bg-background/50"
-                        />
-                      </div>
-
-                      <Button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full h-9"
+              {/* ── Login form ── */}
+              {tab === 'login' && (
+                <>
+                  <form onSubmit={handleLogin} className="text-left">
+                    <div className="mb-3 lg:mb-4">
+                      <Label
+                        htmlFor="login-username"
+                        className="mb-1.5 text-sm"
                       >
-                        {loading && <Loader2 className="size-4 animate-spin" />}
-                        {loading ? '登录中...' : '登录'}
-                      </Button>
-                    </form>
+                        用户名
+                      </Label>
+                      <Input
+                        id="login-username"
+                        name="username"
+                        type="text"
+                        {...usernameInputProps}
+                        value={loginUsername}
+                        onChange={(e) => setLoginUsername(e.target.value)}
+                        placeholder="请输入用户名"
+                        required
+                        className="h-9 bg-background/50"
+                      />
+                    </div>
 
-                    {regStatus.allowRegistration && (
-                      <p className="text-center text-sm text-muted-foreground mt-4">
-                        {regStatus.requireInviteCode
-                          ? '有邀请码？'
-                          : '还没有账户？'}
-                        <button
-                          type="button"
-                          onClick={() => switchTab('register')}
-                          className="text-primary hover:text-primary/80 ml-1 font-medium"
-                        >
-                          去注册
-                        </button>
-                      </p>
-                    )}
-                  </>
-                )}
-
-                {/* ── Register form ── */}
-                {tab === 'register' && (
-                  <>
-                    <form onSubmit={handleRegister} className="text-left">
-                      {regStatus.requireInviteCode && (
-                        <div className="mb-3">
-                          <Label
-                            htmlFor="reg-invite"
-                            className="mb-1.5 text-sm"
-                          >
-                            邀请码
-                          </Label>
-                          <Input
-                            id="reg-invite"
-                            name="invite_code"
-                            type="text"
-                            {...exactTextInputProps}
-                            autoComplete="off"
-                            value={regInviteCode}
-                            onChange={(e) => setRegInviteCode(e.target.value)}
-                            placeholder="请输入邀请码"
-                            required
-                            autoFocus
-                            className="h-9 bg-background/50 font-mono"
-                          />
-                        </div>
-                      )}
-
-                      <div className="mb-3">
-                        <Label
-                          htmlFor="reg-username"
-                          className="mb-1.5 text-sm"
-                        >
-                          用户名
-                        </Label>
-                        <Input
-                          id="reg-username"
-                          name="username"
-                          type="text"
-                          {...usernameInputProps}
-                          value={regUsername}
-                          onChange={(e) => setRegUsername(e.target.value)}
-                          placeholder="3-32 位字母、数字或下划线"
-                          required
-                          autoFocus={!regStatus.requireInviteCode}
-                          className="h-9 bg-background/50"
-                        />
-                      </div>
-
-                      <div className="mb-3">
-                        <Label htmlFor="reg-display" className="mb-1.5 text-sm">
-                          显示名称{' '}
-                          <span className="text-muted-foreground font-normal">
-                            (可选)
-                          </span>
-                        </Label>
-                        <Input
-                          id="reg-display"
-                          type="text"
-                          value={regDisplayName}
-                          onChange={(e) => setRegDisplayName(e.target.value)}
-                          placeholder="留空则使用用户名"
-                          className="h-9 bg-background/50"
-                        />
-                      </div>
-
-                      <div className="mb-5 lg:mb-6">
-                        <Label
-                          htmlFor="reg-password"
-                          className="mb-1.5 text-sm"
-                        >
-                          密码
-                        </Label>
-                        <Input
-                          id="reg-password"
-                          name="password"
-                          type="password"
-                          {...exactTextInputProps}
-                          autoComplete="new-password"
-                          value={regPassword}
-                          onChange={(e) => setRegPassword(e.target.value)}
-                          placeholder="至少 8 位"
-                          required
-                          className="h-9 bg-background/50"
-                        />
-                      </div>
-
-                      <Button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full h-9"
+                    <div className="mb-5 lg:mb-6">
+                      <Label
+                        htmlFor="login-password"
+                        className="mb-1.5 text-sm"
                       >
-                        {loading && <Loader2 className="size-4 animate-spin" />}
-                        {loading ? '注册中...' : '注册'}
-                      </Button>
-                    </form>
+                        密码
+                      </Label>
+                      <Input
+                        id="login-password"
+                        name="password"
+                        type="password"
+                        {...exactTextInputProps}
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="请输入密码"
+                        required
+                        className="h-9 bg-background/50"
+                      />
+                    </div>
 
+                    <Button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full h-9"
+                    >
+                      {loading && <Loader2 className="size-4 animate-spin" />}
+                      {loading ? '登录中...' : '登录'}
+                    </Button>
+                  </form>
+
+                  {regStatus.allowRegistration && (
                     <p className="text-center text-sm text-muted-foreground mt-4">
-                      已有账户？
+                      {regStatus.requireInviteCode
+                        ? '有邀请码？'
+                        : '还没有账户？'}
                       <button
                         type="button"
-                        onClick={() => switchTab('login')}
+                        onClick={() => switchTab('register')}
                         className="text-primary hover:text-primary/80 ml-1 font-medium"
                       >
-                        去登录
+                        去注册
                       </button>
                     </p>
-                  </>
-                )}
+                  )}
+                </>
+              )}
+
+              {/* ── Register form ── */}
+              {tab === 'register' && (
+                <>
+                  <form onSubmit={handleRegister} className="text-left">
+                    {regStatus.requireInviteCode && (
+                      <div className="mb-3">
+                        <Label htmlFor="reg-invite" className="mb-1.5 text-sm">
+                          邀请码
+                        </Label>
+                        <Input
+                          id="reg-invite"
+                          name="invite_code"
+                          type="text"
+                          {...exactTextInputProps}
+                          autoComplete="off"
+                          value={regInviteCode}
+                          onChange={(e) => setRegInviteCode(e.target.value)}
+                          placeholder="请输入邀请码"
+                          required
+                          autoFocus
+                          className="h-9 bg-background/50 font-mono"
+                        />
+                      </div>
+                    )}
+
+                    <div className="mb-3">
+                      <Label htmlFor="reg-username" className="mb-1.5 text-sm">
+                        用户名
+                      </Label>
+                      <Input
+                        id="reg-username"
+                        name="username"
+                        type="text"
+                        {...usernameInputProps}
+                        value={regUsername}
+                        onChange={(e) => setRegUsername(e.target.value)}
+                        placeholder="3-32 位字母、数字或下划线"
+                        required
+                        autoFocus={!regStatus.requireInviteCode}
+                        className="h-9 bg-background/50"
+                      />
+                    </div>
+
+                    <div className="mb-3">
+                      <Label htmlFor="reg-display" className="mb-1.5 text-sm">
+                        显示名称{' '}
+                        <span className="text-muted-foreground font-normal">
+                          (可选)
+                        </span>
+                      </Label>
+                      <Input
+                        id="reg-display"
+                        type="text"
+                        value={regDisplayName}
+                        onChange={(e) => setRegDisplayName(e.target.value)}
+                        placeholder="留空则使用用户名"
+                        className="h-9 bg-background/50"
+                      />
+                    </div>
+
+                    <div className="mb-5 lg:mb-6">
+                      <Label htmlFor="reg-password" className="mb-1.5 text-sm">
+                        密码
+                      </Label>
+                      <Input
+                        id="reg-password"
+                        name="password"
+                        type="password"
+                        {...exactTextInputProps}
+                        autoComplete="new-password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="至少 8 位"
+                        required
+                        className="h-9 bg-background/50"
+                      />
+                    </div>
+
+                    <Button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full h-9"
+                    >
+                      {loading && <Loader2 className="size-4 animate-spin" />}
+                      {loading ? '注册中...' : '注册'}
+                    </Button>
+                  </form>
+
+                  <p className="text-center text-sm text-muted-foreground mt-4">
+                    已有账户？
+                    <button
+                      type="button"
+                      onClick={() => switchTab('login')}
+                      className="text-primary hover:text-primary/80 ml-1 font-medium"
+                    >
+                      去登录
+                    </button>
+                  </p>
+                </>
+              )}
+              <div className="landing-auth-note">
+                <span />
+                你的数据，保存在当前部署的服务中
               </div>
-            </div>
+            </section>
+          </div>
+        </section>
+
+        <div className="landing-channel-band" aria-label="支持的对话渠道">
+          <span>在熟悉的地方，继续对话</span>
+          <div>
+            {[
+              'Web',
+              '飞书',
+              'Telegram',
+              '钉钉',
+              'Discord',
+              '微信',
+              'QQ',
+              'WhatsApp',
+            ].map((channel) => (
+              <span key={channel}>{channel}</span>
+            ))}
           </div>
         </div>
+
+        <ProductOverview />
+
+        <section className="landing-bottom-cta" aria-label="开始使用">
+          <div>
+            <span className="landing-eyebrow">你的下一个想法，从这里开始</span>
+            <h2>准备好认识你的 Dot 了吗？</h2>
+          </div>
+          <Button
+            type="button"
+            size="lg"
+            onClick={() => openSection('account')}
+          >
+            进入工作台
+            <ArrowRight size={17} />
+          </Button>
+        </section>
       </main>
+
+      <footer className="landing-footer">
+        <span>
+          <img src={appIconUrl} alt="" />
+          <strong>OpenDot</strong>
+          <span>让 AI 融入你的工作日常</span>
+        </span>
+        <a
+          href="https://github.com/Xiyue-zhang-arch/OpenDot"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          开源 · 自主部署
+          <ArrowRight size={14} />
+        </a>
+      </footer>
     </div>
   );
 }

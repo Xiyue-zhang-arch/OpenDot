@@ -1,6 +1,6 @@
 import { appIconUrl, productAppName } from '../utils/brand';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { UserCog, LogOut, Plus, BarChart3 } from 'lucide-react';
 import { useChatStore } from '../stores/chat';
 import { useAuthStore } from '../stores/auth';
@@ -32,6 +32,7 @@ import { useDeleteWorkspace } from '../hooks/useDeleteWorkspace';
 
 export function ChatPage() {
   const { groupFolder } = useParams<{ groupFolder?: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   // 窄 selector：整 store 订阅会让整个页面跟着流式输出每帧重渲染。
   const groups = useChatStore((s) => s.groups);
@@ -113,6 +114,48 @@ export function ChatPage() {
     [agentSections],
   );
   const hasAnyGroup = agentSections.length > 0;
+
+  // Legacy deep link support: `/chat?group=<folder-or-jid>` resolves to the
+  // canonical `/chat/:groupFolder` route using already-authorized groups.
+  const legacyGroupParam = !groupFolder ? searchParams.get('group') : null;
+  useEffect(() => {
+    if (groupFolder || !legacyGroupParam || !hasGroups) return;
+    const entry =
+      Object.entries(groups).find(([jid]) => jid === legacyGroupParam) ||
+      Object.entries(groups).find(
+        ([jid, info]) =>
+          info.folder === legacyGroupParam &&
+          jid.startsWith('web:') &&
+          !!info.is_home,
+      ) ||
+      Object.entries(groups).find(
+        ([jid, info]) =>
+          info.folder === legacyGroupParam && jid.startsWith('web:'),
+      ) ||
+      Object.entries(groups).find(
+        ([_, info]) => info.folder === legacyGroupParam,
+      );
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('group');
+    const nextSearch = nextParams.toString();
+    if (entry) {
+      selectGroup(entry[0]);
+      navigate(
+        `/chat/${encodeURIComponent(entry[1].folder)}${nextSearch ? `?${nextSearch}` : ''}`,
+        { replace: true },
+      );
+    } else {
+      navigate('/chat', { replace: true });
+    }
+  }, [
+    groupFolder,
+    legacyGroupParam,
+    hasGroups,
+    groups,
+    searchParams,
+    selectGroup,
+    navigate,
+  ]);
 
   // Sync URL param to store selection. No auto-redirect to home container —
   // users land on the welcome screen and choose a container manually.

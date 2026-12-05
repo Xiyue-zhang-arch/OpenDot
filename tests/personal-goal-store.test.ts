@@ -473,3 +473,21 @@ describe('Personal Goals with existing Scheduler persistence', () => {
     }
   });
 });
+
+test('Goal cancellation and its registered transactional intent roll back together on failure', () => {
+  const goal = createGoal();
+  expect(() =>
+    goals.patchPersonalGoal(
+      'alice',
+      goal.id,
+      { status: 'cancelled', expected_revision: goal.revision },
+      () => {
+        throw Error('intent write failed');
+      },
+    ),
+  ).toThrow('intent write failed');
+  expect(goals.getPersonalGoal('alice', goal.id)).toMatchObject({
+    status: goal.status,
+    revision: goal.revision,
+  });
+});

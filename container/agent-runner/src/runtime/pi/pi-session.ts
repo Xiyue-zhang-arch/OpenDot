@@ -108,6 +108,10 @@ export function mapPiEvent(
         statusText: `queued: ${event.steering.length} steer / ${event.followUp.length} follow-up`,
       };
     case 'agent_end': {
+      // Pi can end an attempt while retaining the same user turn for native
+      // retry or overflow recovery. Only its terminal attempt may complete
+      // the host's input and publish a final answer.
+      if (event.willRetry) return undefined;
       const assistant = [...event.messages]
         .reverse()
         .find((message) => message.role === 'assistant');

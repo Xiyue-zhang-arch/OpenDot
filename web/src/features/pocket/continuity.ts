@@ -83,13 +83,16 @@ export function initialHashRoute(
   )
     return null;
   const route = location.pathname.slice(prefix.length) || '/';
-  const chat = route.startsWith('/chat/');
+  const chat = route === '/chat' || route.startsWith('/chat/');
   const group = /^\/bot-groups\/[^/]+$/.test(route);
-  if (!chat && !group && !['/', '/chat', '/bots', '/goals'].includes(route))
-    return null;
+  if (!chat && !group && !['/', '/bots', '/goals'].includes(route)) return null;
   const incoming = new URLSearchParams(location.search);
   const query = new URLSearchParams();
   if (chat) {
+    if (route === '/chat') {
+      const legacyGroup = incoming.get('group');
+      if (legacyGroup) query.set('group', legacyGroup);
+    }
     const agent = incoming.get('agent');
     if (agent) query.set('agent', agent);
     else if (incoming.get('session') === 'main') query.set('session', 'main');

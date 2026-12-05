@@ -1,11 +1,11 @@
 // Authentication and authorization middleware
 
+// Authentication and authorization middleware
 import {
   lastActiveCache,
   LAST_ACTIVE_DEBOUNCE_MS,
   getCachedSessionWithUser,
   invalidateSessionCache,
-  type Variables,
 } from '../web-context.js';
 import { updateSessionLastActive, deleteUserSession } from '../db.js';
 import {

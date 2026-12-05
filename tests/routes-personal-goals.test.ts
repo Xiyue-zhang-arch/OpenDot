@@ -25,6 +25,11 @@ vi.mock('../src/config.js', async (original) => ({
 vi.mock('../src/logger.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
+// These route tests do not exercise WebSocket broadcasts; avoid starting the full app through channel imports.
+vi.mock('../src/web.js', () => ({
+  broadcastNewMessage: vi.fn(),
+  broadcastFollowUpUpdate: vi.fn(),
+}));
 const db = await import('../src/db.js');
 const goals = await import('../src/personal-agent/goal-store.js');
 const auth = await import('../src/auth.js');

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Eye, Sparkles } from 'lucide-react';
+import { Eye, Factory, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -12,6 +12,7 @@ import {
 import {
   AGENT_PROMPT_SECTIONS,
   DEFAULT_AGENT_PROMPTS,
+  MANUFACTURING_INCIDENT_AGENT_PROMPTS,
   composeAgentPrompt,
   estimatePromptTokens,
   totalPromptStats,
@@ -77,6 +78,22 @@ export function AgentPromptEditor({
         >
           <Sparkles className="size-3.5" />
           一键填入推荐模板
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            if (
+              stats.completedSections > 0 &&
+              !confirm('用制造业现场异常模板替换当前四段提示词？')
+            )
+              return;
+            onChange(MANUFACTURING_INCIDENT_AGENT_PROMPTS);
+          }}
+        >
+          <Factory className="size-3.5" />
+          制造业现场异常模板
         </Button>
       </div>
 

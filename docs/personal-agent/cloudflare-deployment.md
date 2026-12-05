@@ -38,6 +38,15 @@ execute `cloudflare:workers`; the independent CI `cloud-agent` job always runs
 this actual Workers suite. Existing Node tests are retained. `build` is
 `wrangler deploy --dry-run`; it does not deploy or authorize resources.
 
+The optional staging configuration, `apps/cloud-agent/wrangler.staging.jsonc`,
+proposes a separate Worker named `opendot-cloud-agent-staging` with a separate
+Durable Object namespace and admission disabled. Run
+`npm --prefix apps/cloud-agent run build:staging` for a local dry-run. The name
+is a proposed target, not proof that the account has no existing Worker with that
+name or that it is safe to overwrite. Verify the account and resources before
+any deployment. The config does not provision signing, Authority or model
+secrets; a dry-run does not deploy or establish Cloud acceptance.
+
 For manual local use, supply a private ignored `.dev.vars` through the supported
 local configuration path, with actual deployment/test values; do not commit or
 log them. Required Worker configuration:

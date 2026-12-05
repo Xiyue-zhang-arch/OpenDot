@@ -170,6 +170,7 @@ export function useGroupCommand(scope: string) {
   const [pending, setPending] = useState<PendingCommand | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const generation = useRef(0);
   const inFlight = useRef(false);
   const retained = useRef<PendingCommand | null>(null);
@@ -181,6 +182,7 @@ export function useGroupCommand(scope: string) {
     retained.current = null;
     setBusy(false);
     setError('');
+    setErrorCode(null);
     setPending(null);
     try {
       const raw = sessionStorage.getItem(key);
@@ -216,6 +218,7 @@ export function useGroupCommand(scope: string) {
       generation.current === ticket &&
       useAuthStore.getState().user?.id === actor;
     if (!actor || inFlight.current || !current()) return null;
+    setErrorCode(null);
     try {
       sessionStorage.setItem(key, JSON.stringify(command));
     } catch {
@@ -264,6 +267,7 @@ export function useGroupCommand(scope: string) {
         retained.current = null;
         setPending(null);
         const code = (failure as ApiError).body?.code;
+        setErrorCode(typeof code === 'string' ? code : null);
         setError(
           botGroupErrorMessage(code) ??
             '服务端拒绝了操作，请刷新并核对权限、成员范围或群聊版本。',
@@ -281,6 +285,7 @@ export function useGroupCommand(scope: string) {
     pending: pendingKey.current === key ? pending : null,
     busy: pendingKey.current === key && busy,
     error: pendingKey.current === key ? error : '',
+    errorCode: pendingKey.current === key ? errorCode : null,
     submit: (
       path: string,
       method: 'POST' | 'PATCH',

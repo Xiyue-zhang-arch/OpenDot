@@ -21,24 +21,10 @@ export function avatarImageUrl(imageUrl: string, appBase: string) {
 }
 export function avatarColor(color?: string | null) {
   if (!color || !/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color)) return undefined;
-  const hex =
-    color.length === 4
-      ? color
-          .slice(1)
-          .split('')
-          .map((digit) => digit + digit)
-          .join('')
-      : color.slice(1);
-  const rgb = [0, 2, 4].map(
-    (offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255,
-  );
-  const luminance = rgb.map((v) =>
-    v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
-  );
-  const light =
-    luminance[0] * 0.2126 + luminance[1] * 0.7152 + luminance[2] * 0.0722;
+  // The chosen color is a pigment for the translucent body and outline. Eyes
+  // follow the actual page theme, not the raw pigment's luminance: white eyes
+  // on a dark pigment's pale 20%-opacity body would otherwise disappear.
   return {
     '--avatar-shell': color,
-    '--avatar-ink': light < 0.22 ? '#f1f4f8' : '#202c3c',
   };
 }

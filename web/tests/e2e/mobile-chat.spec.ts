@@ -38,6 +38,75 @@ async function prepareHarness(
     deferPdfResponse?: boolean;
   } = {},
 ) {
+  // Register the fallback first: the specific runtime and preview fixtures
+  // below take precedence. No API request may reach a developer backend.
+  const role = options.role ?? 'admin';
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    async (route) => {
+      const request = route.request();
+      if (!['GET', 'HEAD'].includes(request.method())) {
+        await route.fulfill({
+          status: 409,
+          json: { error: 'Isolated UI harness: writes are not forwarded' },
+        });
+        return;
+      }
+      const pathname = new URL(request.url()).pathname;
+      if (pathname === '/api/auth/me') {
+        await route.fulfill({
+          json: {
+            user: {
+              id: `${role}-user`,
+              username: role,
+              display_name: role === 'admin' ? '管理员' : '成员',
+              role,
+              status: 'active',
+              permissions: [],
+              must_change_password: false,
+              disable_reason: null,
+              notes: null,
+              created_at: '2026-01-01T00:00:00.000Z',
+              last_login_at: null,
+              last_active_at: null,
+              deleted_at: null,
+              avatar_emoji: null,
+              avatar_color: null,
+              avatar_url: null,
+              ai_name: null,
+              ai_avatar_emoji: null,
+              ai_avatar_color: null,
+              ai_avatar_url: null,
+              default_require_mention: false,
+            },
+            setupStatus: {
+              needsSetup: false,
+              claudeConfigured: true,
+              feishuConfigured: false,
+              providerSetupSkipped: true,
+            },
+            appearance: {
+              appName: 'OpenDot',
+              aiName: 'OpenDot',
+              aiAvatarEmoji: '',
+              aiAvatarColor: '#3453ff',
+              aiAvatarUrl: null,
+              aiAvatarMode: 'brand',
+            },
+          },
+        });
+        return;
+      }
+      if (pathname === '/api/auth/status') {
+        await route.fulfill({ json: { initialized: true } });
+        return;
+      }
+      await route.fulfill({
+        status: 404,
+        json: { error: 'No fixture for this isolated UI request' },
+      });
+    },
+  );
   // This file tests an isolated UI harness, never the developer's port-3000
   // backend. Runtime discovery is a fixture just like its seeded Chat store.
   await page.route('**/api/groups/*/session-runtimes', (route) =>

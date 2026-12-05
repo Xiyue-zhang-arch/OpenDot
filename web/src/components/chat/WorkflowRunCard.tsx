@@ -46,6 +46,12 @@ function statusMeta(run: WorkflowRunSnapshot) {
       icon: OctagonAlert,
       iconClass: 'text-red-600 dark:text-red-400',
     };
+  if (run.status === 'unknown')
+    return {
+      label: '状态待核对',
+      icon: CircleDashed,
+      iconClass: 'text-muted-foreground',
+    };
   return {
     label: '执行中',
     icon: Loader2,

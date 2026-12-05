@@ -25,9 +25,15 @@ describe('frontend identity ownership', () => {
 
   test('uses the branded avatar as the final global fallback', () => {
     expect(resolveAgentDisplayIdentity()).toMatchObject({
-      name: 'Miniclaw',
+      name: 'OpenDot',
       imageUrl: expect.stringContaining('assets/miniclaw-icon'),
     });
+  });
+
+  test('preserves a deliberately named existing Dot', () => {
+    expect(resolveAgentDisplayIdentity({ agentName: 'Miniclaw' }).name).toBe(
+      'Miniclaw',
+    );
   });
 
   test('inherits the main avatar unless a custom Agent overrides it', () => {

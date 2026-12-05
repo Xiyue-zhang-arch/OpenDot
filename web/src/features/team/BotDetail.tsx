@@ -181,6 +181,9 @@ export function BotDetail({
                   ? `已配置 ${policy.mcp.ids.length} 项`
                   : '使用默认配置'}
             </p>
+            <p>
+              电脑资源：按已就绪的私有本地会话只读展示，屏幕查看与远程控制暂不支持。
+            </p>
             <p className="text-xs text-muted-foreground">
               实际执行按当前任务授权核对。配置不会自动授予设备或工作区权限。
             </p>

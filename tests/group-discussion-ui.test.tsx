@@ -120,3 +120,60 @@ test('owner can set and save the per-Dot turn limit', async () => {
     host.remove();
   }
 });
+
+test('multi-Dot cooperation changes only an untouched default turn limit', async () => {
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const snapshot = {
+    revision: 1,
+    members: ['a', 'b', 'c'].map((id) => ({
+      kind: 'bot',
+      state: 'active',
+      available: true,
+      subject_id: id,
+      display_name: id,
+    })),
+    discussion: {
+      settings: null,
+      run: null,
+      member_inbox_available: true,
+      member_inbox_max_participants: 8,
+    },
+  } as unknown as BotGroupSnapshot;
+  try {
+    await act(async () =>
+      root.render(
+        createElement(DiscussionSettingsForm, {
+          snapshot,
+          verified: true,
+          save: vi.fn(),
+        }),
+      ),
+    );
+    const limit = host.querySelector(
+      'select[aria-label="每个 Dot 最多发言"]',
+    ) as HTMLSelectElement;
+    const discussion = host.querySelector(
+      'input[aria-label="开启按轮讨论"]',
+    ) as HTMLInputElement;
+    await act(async () => discussion.click());
+    const cooperation = host.querySelector(
+      'input[aria-label="边工作边互相提问"]',
+    ) as HTMLInputElement;
+    await act(async () => cooperation.click());
+    expect(limit.value).toBe('3');
+    await act(async () => cooperation.click());
+    expect(limit.value).toBe('2');
+    await act(async () => {
+      limit.value = '1';
+      limit.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => cooperation.click());
+    expect(limit.value).toBe('1');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

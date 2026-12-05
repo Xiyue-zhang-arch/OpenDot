@@ -1,5 +1,14 @@
+import { SHELL_VARIANT } from '../../features/rakazo-shell/flag';
+import { useCollaboration } from '../../features/pocket/useCollaboration';
+import { ChildThreadController } from '../../features/pocket/ChildThreadController';
+import { ThreadChildrenPanel } from './ThreadChildrenPanel';
 import { PocketTrigger } from '../../features/pocket/PocketPanel';
 import { MainComputerApprovals } from '../../features/pocket/ComputerApprovals';
+import { ComputerReadPanel } from '../../features/pocket/ComputerReadPanel';
+import {
+  isPrivateCollaborationSession,
+  isPrivateComputerSession,
+} from '../../features/pocket/session-eligibility';
 import { DurableInlineStatus } from '../../features/pocket/DurableInlineStatus';
 import { SettingsDrawerTrigger } from '../layout/SettingsDrawer';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -8,11 +17,14 @@ import { useQuickBot } from '../agents/QuickBotDialog';
 import { useConnectionStatus } from '../../hooks/useConnectionStatus';
 import { ConversationDock } from './ConversationDock';
 import { BotIdentityAvatar } from '../common/BotIdentityAvatar';
+import { useAgentProfilesStore } from '../../stores/agent-profiles';
+import '../../styles/private-workspace.css';
 import {
   lazy,
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -46,26 +58,25 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PromptDialog } from '@/components/common/PromptDialog';
 import {
   ArrowLeft,
+  BookOpen,
   PanelLeft,
   Plus,
   ChevronDown,
   ChevronRight,
+  MessageCircle,
   Folder,
   Link,
   Monitor,
-  Moon,
   PanelRightClose,
   PanelRightOpen,
   Server,
   Settings,
   Settings2,
   SlidersHorizontal,
-  Sun,
   Terminal,
   X,
 } from 'lucide-react';
 import { useDisplayMode } from '../../hooks/useDisplayMode';
-import { useTheme } from '../../hooks/useTheme';
 import { cn } from '@/lib/utils';
 import { wsManager } from '../../api/ws';
 import { api } from '../../api/client';
@@ -107,16 +118,15 @@ interface ChatViewProps {
 
 export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
   const { mode: displayMode, toggle: toggleDisplayMode } = useDisplayMode();
-  const { theme, toggle: toggleTheme } = useTheme();
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelEverOpened, setPanelEverOpened] = useState(false);
   useEffect(() => {
     if (panelOpen) setPanelEverOpened(true);
   }, [panelOpen]);
   const [mobileContextOpen, setMobileContextOpen] = useState(false);
-  const [contextPanelView, setContextPanelView] = useState<'files' | 'env'>(
-    'files',
-  );
+  const [contextPanelView, setContextPanelView] = useState<
+    'files' | 'env' | 'computer'
+  >('files');
 
   // The nav rows eat ~11rem of an 80dvh sheet — a third of the file list on a
   // 390x844 viewport. Fold them into a single icon bar once the pane scrolls
@@ -196,6 +206,20 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
 
   // Individual selectors: avoid re-renders from unrelated store changes (e.g. streaming)
   const group = useChatStore((s) => s.groups[groupJid]);
+  const profile = useAgentProfilesStore((state) =>
+    state.profiles.find((value) => value.id === group?.agent_profile_id),
+  );
+  const modelConfigs = useAgentProfilesStore((state) => state.modelConfigs);
+  const defaultModelConfigId = useAgentProfilesStore(
+    (state) => state.defaultModelConfigId,
+  );
+  // This describes configured identity, not the model used by a historical run.
+  const configuredModel = profile
+    ? modelConfigs.find(
+        (value) =>
+          value.id === (profile.model_config_id ?? defaultModelConfigId),
+      )
+    : undefined;
   const groupMessages = useChatStore((s) => s.messages[groupJid]);
   const isWaiting = useChatStore((s) => !!s.waiting[groupJid]);
   const activeRun = useChatStore((s) => s.activeRuns[groupJid]);
@@ -266,6 +290,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
           const next = new URLSearchParams(prev);
           next.delete('sessions');
           next.delete('bot');
+          next.delete('child');
           if (id) next.set('agent', id);
           else next.delete('agent');
           return next;
@@ -425,6 +450,60 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     ? agents.find((a) => a.id === activeAgentTab)
     : null;
   const isConversationTab = activeAgent?.kind === 'conversation';
+  const { value: collaboration, refresh: refreshCollaboration } =
+    useCollaboration(
+      groupJid,
+      isPrivateCollaborationSession(activeAgent) ? activeAgentTab : null,
+    );
+  const parentCanvasRef = useRef<HTMLDivElement>(null);
+  const parentScrollRef = useRef<number | null>(null);
+  const parentFocusRef = useRef<HTMLElement | null>(null);
+  const childId = searchParams.get('child');
+  const childThread =
+    collaboration?.tree?.threads.find(
+      (thread) =>
+        thread.thread_id === childId &&
+        thread.parent_session_id === activeAgentTab,
+    ) ?? null;
+  const childThreads =
+    collaboration?.tree?.threads.filter(
+      (thread) => thread.parent_session_id === activeAgentTab,
+    ) ?? [];
+  const selectChild = (id: string | null) => {
+    if (id) {
+      parentFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      const timeline = parentCanvasRef.current?.querySelector<HTMLElement>(
+        '[data-conversation-timeline]',
+      );
+      if (timeline) parentScrollRef.current = timeline.scrollTop;
+    }
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (id) next.set('child', id);
+      else next.delete('child');
+      return next;
+    });
+  };
+  useLayoutEffect(() => {
+    if (childThread || parentScrollRef.current === null) return;
+    const timeline = parentCanvasRef.current?.querySelector<HTMLElement>(
+      '[data-conversation-timeline]',
+    );
+    const saved = parentScrollRef.current;
+    parentScrollRef.current = null;
+    if (!timeline) return;
+    timeline.scrollTop = saved;
+    const frame = requestAnimationFrame(() => {
+      timeline.scrollTop = saved;
+      if (parentFocusRef.current?.isConnected)
+        parentFocusRef.current.focus({ preventScroll: true });
+      parentFocusRef.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [childThread]);
   const isTopicWorkspace =
     group?.conversation_nav_mode === 'vertical_threads' ||
     group?.conversation_source === 'native_thread' ||
@@ -856,6 +935,14 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
   }, [canUseTerminal]);
 
   const handleBackAction = () => {
+    if (SHELL_VARIANT === 'rakazo' && !desktopNavigation && childThread) {
+      selectChild(null);
+      return;
+    }
+    if (SHELL_VARIANT === 'rakazo' && !desktopNavigation) {
+      navigate('/inbox');
+      return;
+    }
     if (navigation) {
       navigation.browse();
       return;
@@ -916,6 +1003,18 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     }
   };
 
+  const contextVisible = panelOpen || mobileContextOpen;
+  const openConversationView = (view: 'messages' | 'files' | 'computer') => {
+    if (view === 'messages') {
+      setPanelOpen(false);
+      setMobileContextOpen(false);
+      return;
+    }
+    setContextPanelView(view);
+    if (window.matchMedia('(min-width: 1101px)').matches) setPanelOpen(true);
+    else setMobileContextOpen(true);
+  };
+
   const contextNavItems: {
     key: string;
     icon: typeof Server;
@@ -945,6 +1044,14 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
       current: contextPanelView === 'files',
       chevron: true,
       onClick: () => setContextPanelView('files'),
+    },
+    {
+      key: 'computer',
+      icon: Monitor,
+      label: '电脑状态',
+      current: contextPanelView === 'computer',
+      chevron: true,
+      onClick: () => setContextPanelView('computer'),
     },
     ...(canUseTerminal
       ? [
@@ -1004,7 +1111,43 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
   );
 
   const renderContextPanel = (collapsibleNav = false) => (
-    <div className="flex h-full min-h-0 w-full flex-col bg-background">
+    <div className="dot-context-content flex h-full min-h-0 w-full flex-col bg-background">
+      <div className="dot-context-identity">
+        {group?.agent_profile_id && (
+          <BotIdentityAvatar
+            bot={{
+              profile_id: group.agent_profile_id,
+              name: agentProfileLabel,
+              avatar_url: group.agent_profile_avatar_url,
+              avatar_emoji: group.agent_profile_avatar_emoji,
+              avatar_color: group.agent_profile_avatar_color,
+              avatar_shape: group.agent_profile_avatar_shape,
+            }}
+            size="lg"
+            state={mainAvatarState}
+          />
+        )}
+        <div className="min-w-0">
+          <p className="dot-context-name">{agentProfileLabel}</p>
+          <p className="dot-context-workspace">{group?.name}</p>
+        </div>
+      </div>
+      <dl className="dot-context-facts">
+        {configuredModel && (
+          <div>
+            <dt>配置模型</dt>
+            <dd>{configuredModel.anthropic_model || configuredModel.name}</dd>
+          </div>
+        )}
+        {group?.execution_mode && (
+          <div>
+            <dt>工作环境</dt>
+            <dd>
+              {group.execution_mode === 'host' ? '本机工作区' : '容器工作区'}
+            </dd>
+          </div>
+        )}
+      </dl>
       {/* Both bands animate on the same tick — one grows as the other shrinks —
           so the pane below keeps a steady offset instead of bouncing. Fixed
           max-heights rather than a `grid-rows-[0fr]` collapse: the rows are
@@ -1046,14 +1189,15 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
         className={cn(
           'shrink-0 overflow-hidden',
           collapsibleNav && 'transition-[max-height] duration-200 ease-out',
-          collapsibleNav && contextNavCollapsed ? 'max-h-0' : 'max-h-56',
+          collapsibleNav && contextNavCollapsed ? 'max-h-0' : 'max-h-64',
         )}
         inert={collapsibleNav && contextNavCollapsed}
       >
-        <div className="border-b border-border/70 p-2">
+        <div className="dot-context-nav border-b border-border/70 p-2">
           {contextNavItems.map((item) => (
             <button
               key={item.key}
+              data-context-action={item.key}
               type="button"
               onClick={item.onClick}
               aria-current={item.current ? 'page' : undefined}
@@ -1082,6 +1226,33 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
       >
         {contextPanelView === 'env' && canModifyWorkspaceConfig ? (
           <ContainerEnvPanel groupJid={groupJid} />
+        ) : contextPanelView === 'computer' ? (
+          <div className="h-full overflow-y-auto p-4">
+            {!childThread &&
+            activeAgentTab &&
+            isConversationTab &&
+            isPrivateComputerSession(activeAgent) ? (
+              <ComputerReadPanel
+                key={`${groupJid}:${activeAgentTab}`}
+                jid={groupJid}
+                sessionId={activeAgentTab}
+              />
+            ) : (
+              <section
+                className="space-y-2 rounded-lg border p-3"
+                aria-label="当前会话电脑状态"
+              >
+                <h3 className="font-medium">电脑状态</h3>
+                <p className="text-sm text-muted-foreground">
+                  {childThread
+                    ? '子对话暂不支持单独显示电脑资源；请返回父会话查看。'
+                    : activeAgent?.runtime_router === 'cloudflare-durable'
+                      ? 'Cloud 会话暂不支持本机电脑资源（状态：不支持）。'
+                      : '当前为主对话或未选中私有本地会话；请在私有会话中查看只读电脑状态。屏幕查看与远程控制当前暂不支持。'}
+                </p>
+              </section>
+            )}
+          </div>
         ) : (
           <FilePanel groupJid={groupJid} />
         )}
@@ -1103,217 +1274,294 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     <div
       ref={containerRef}
       data-hc-chat-view
-      className="private-conversation h-full flex bg-background overflow-hidden relative"
+      className="private-conversation feishu-private-conversation h-full flex bg-background overflow-hidden relative"
     >
       <div className={cn('min-w-0 flex-1 flex-col', 'flex')}>
         {/* Header */}
-        <div className="flex items-center gap-3 px-6 py-4 max-lg:px-4 max-md:px-2 max-md:gap-1 max-lg:py-2.5 max-lg:bg-background/60 max-lg:backdrop-blur-xl max-lg:saturate-[1.8] max-lg:border-border/40">
-          {onBack && (
-            <button
-              onClick={handleBackAction}
-              className="md:hidden flex size-11 shrink-0 items-center justify-center hover:bg-muted rounded-lg transition-colors cursor-pointer"
-              aria-label={navigation ? 'Dot 和对话' : '返回'}
-            >
-              {navigation ? (
-                <PanelLeft className="w-5 h-5 text-foreground/70" />
-              ) : (
-                <ArrowLeft className="w-5 h-5 text-foreground/70" />
-              )}
-            </button>
-          )}
-          {navigation && (
-            <button
-              type="button"
-              aria-label="新建 Dot"
-              title="新建 Dot"
-              onClick={navigation.show}
-              className="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted md:hidden"
-            >
-              <Plus className="size-5" aria-hidden="true" />
-            </button>
-          )}
-          {headerLeft}
-          {!activeAgentTab && group.agent_profile_id && (
-            <BotIdentityAvatar
-              bot={{
-                profile_id: group.agent_profile_id,
-                name: agentProfileLabel,
-                avatar_url: group.agent_profile_avatar_url,
-                avatar_emoji: group.agent_profile_avatar_emoji,
-                avatar_color: group.agent_profile_avatar_color,
-                avatar_shape: group.agent_profile_avatar_shape,
-              }}
-              size="sm"
-              state={mainAvatarState}
-            />
-          )}
-          <div className="flex-1 min-w-0">
-            <h2 className="font-semibold text-foreground text-[15px] truncate">
-              {isConversationTab && activeAgentTab
-                ? currentContextName
-                : agentProfileLabel}
-            </h2>
-            <details className="chat-technical-summary">
-              <summary>对话详情</summary>
-              <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="truncate">{contextSummary}</span>
-                {group.execution_mode && (
-                  <>
-                    <span className="hidden shrink-0 text-muted-foreground/40 sm:inline">
-                      ·
-                    </span>
-                    <span
-                      className={`hidden shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium sm:inline-flex ${group.execution_mode === 'host' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800' : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/30 dark:text-sky-300 dark:border-sky-800'}`}
-                    >
-                      {group.execution_mode === 'host' ? '宿主机' : 'Docker'}
-                    </span>
-                  </>
+        <header className="conversation-header dot-workspace-header">
+          <div className="feishu-private-heading flex items-center gap-3 px-6 max-lg:px-4 max-md:px-2 max-md:gap-1">
+            {onBack && (
+              <button
+                onClick={handleBackAction}
+                className="md:hidden flex size-11 shrink-0 items-center justify-center hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                aria-label={navigation ? 'Dot 和对话' : '返回'}
+              >
+                {navigation ? (
+                  <PanelLeft className="w-5 h-5 text-foreground/70" />
+                ) : (
+                  <ArrowLeft className="w-5 h-5 text-foreground/70" />
                 )}
-                <span className="shrink-0 text-muted-foreground/40">·</span>
-                <span
-                  className={cn(
-                    'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium',
-                    interactionMode === 'proactive'
-                      ? 'border-primary/30 bg-primary/5 text-primary'
-                      : 'border-border bg-muted/50 text-muted-foreground',
-                  )}
-                  title={
-                    interactionMode === 'proactive'
-                      ? '主动模式：由智能体决定何时发送 0～多条独立消息'
-                      : 'Assistant 模式：框架在任务完成后交付一条主回复'
-                  }
-                  aria-label={
-                    interactionMode === 'proactive'
-                      ? '当前为主动模式'
-                      : '当前为 Assistant 模式'
-                  }
-                >
-                  {interactionMode === 'proactive' ? '主动' : 'Assistant'}
-                </span>
-                {isOwnHome &&
-                  imStatus &&
-                  Object.entries(imStatus).some(([, v]) => v) && (
-                    <>
-                      <span className="shrink-0 text-muted-foreground/40">
-                        ·
-                      </span>
-                      {Object.entries(imStatus)
-                        .filter(([, connected]) => connected)
-                        .map(([channel]) => (
-                          <span
-                            key={channel}
-                            // `body { word-break: break-word }` drops the
-                            // min-content floor to a single character, so an
-                            // unguarded badge collapses into a vertical column on
-                            // narrow headers instead of keeping its label intact.
-                            className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap"
-                          >
-                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-                            {CHANNEL_LABEL[channel] ?? channel}
-                          </span>
-                        ))}
-                    </>
-                  )}
-                {canModifyWorkspaceConfig && (
-                  <button
-                    type="button"
-                    onClick={() => setShowInteractionModeDialog(true)}
-                    className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer sm:h-9 sm:w-auto sm:px-2.5"
-                    title="工作区设置"
-                    aria-label="工作区设置"
+              </button>
+            )}
+            {navigation && (
+              <button
+                type="button"
+                aria-label="新建 Dot"
+                title="新建 Dot"
+                onClick={navigation.show}
+                className="feishu-mobile-create flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted md:hidden"
+              >
+                <Plus className="size-5" aria-hidden="true" />
+              </button>
+            )}
+            {headerLeft}
+            {!activeAgentTab && group.agent_profile_id && (
+              <span className="feishu-conversation-avatar shrink-0 max-[359px]:hidden">
+                <BotIdentityAvatar
+                  bot={{
+                    profile_id: group.agent_profile_id,
+                    name: agentProfileLabel,
+                    avatar_url: group.agent_profile_avatar_url,
+                    avatar_emoji: group.agent_profile_avatar_emoji,
+                    avatar_color: group.agent_profile_avatar_color,
+                    avatar_shape: group.agent_profile_avatar_shape,
+                  }}
+                  size="lg"
+                  state={mainAvatarState}
+                />
+              </span>
+            )}
+            <div className="dot-workspace-heading flex-1 min-w-0">
+              <div className="dot-workspace-title-row">
+                <h2 className="font-semibold text-foreground text-[15px] truncate">
+                  {isConversationTab && activeAgentTab
+                    ? currentContextName
+                    : agentProfileLabel}
+                </h2>
+                {group.name !== agentProfileLabel && (
+                  <span
+                    className="dot-workspace-chip dot-workspace-context-chip"
+                    title={group.name}
                   >
-                    <Settings2 className="h-4 w-4" />
-                    <span className="hidden xl:inline">工作区设置</span>
-                  </button>
+                    {group.name}
+                  </span>
                 )}
-                {canModifyWorkspaceConfig && (
-                  <button
-                    type="button"
-                    onClick={() => setBindingAgentId(WORKSPACE_BINDING)}
-                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                    title="管理工作区群聊绑定"
-                    aria-label="管理工作区群聊绑定"
+                {configuredModel && (
+                  <span
+                    className="dot-workspace-chip dot-workspace-model-chip"
+                    title={'Dot 配置模型 · ' + configuredModel.name}
                   >
-                    <Link className="h-4 w-4" />
-                    <span className="hidden sm:inline">渠道绑定</span>
-                  </button>
+                    {configuredModel.anthropic_model || configuredModel.name}
+                  </span>
                 )}
               </div>
-            </details>
-          </div>
-          {(!navigation || desktopNavigation) && (
+              <div className="dot-workspace-subtitle">
+                {group.execution_mode && (
+                  <span className="dot-workspace-runtime">
+                    {group.execution_mode === 'host'
+                      ? '本机工作区'
+                      : '容器工作区'}
+                  </span>
+                )}
+                <details className="chat-technical-summary">
+                  <summary className="whitespace-nowrap">
+                    对话与能力详情
+                  </summary>
+                  <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="truncate">{contextSummary}</span>
+                    {group.execution_mode && (
+                      <>
+                        <span className="hidden shrink-0 text-muted-foreground/40 sm:inline">
+                          ·
+                        </span>
+                        <span
+                          className={`hidden shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium sm:inline-flex ${group.execution_mode === 'host' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800' : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/30 dark:text-sky-300 dark:border-sky-800'}`}
+                        >
+                          {group.execution_mode === 'host'
+                            ? '宿主机'
+                            : 'Docker'}
+                        </span>
+                      </>
+                    )}
+                    <span className="shrink-0 text-muted-foreground/40">·</span>
+                    <span
+                      className={cn(
+                        'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium',
+                        interactionMode === 'proactive'
+                          ? 'border-primary/30 bg-primary/5 text-primary'
+                          : 'border-border bg-muted/50 text-muted-foreground',
+                      )}
+                      title={
+                        interactionMode === 'proactive'
+                          ? '主动模式：由智能体决定何时发送 0～多条独立消息'
+                          : 'Assistant 模式：框架在任务完成后交付一条主回复'
+                      }
+                      aria-label={
+                        interactionMode === 'proactive'
+                          ? '当前为主动模式'
+                          : '当前为 Assistant 模式'
+                      }
+                    >
+                      {interactionMode === 'proactive' ? '主动' : 'Assistant'}
+                    </span>
+                    {isOwnHome &&
+                      imStatus &&
+                      Object.entries(imStatus).some(([, v]) => v) && (
+                        <>
+                          <span className="shrink-0 text-muted-foreground/40">
+                            ·
+                          </span>
+                          {Object.entries(imStatus)
+                            .filter(([, connected]) => connected)
+                            .map(([channel]) => (
+                              <span
+                                key={channel}
+                                // `body { word-break: break-word }` drops the
+                                // min-content floor to a single character, so an
+                                // unguarded badge collapses into a vertical column on
+                                // narrow headers instead of keeping its label intact.
+                                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap"
+                              >
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                                {CHANNEL_LABEL[channel] ?? channel}
+                              </span>
+                            ))}
+                        </>
+                      )}
+                    {canModifyWorkspaceConfig && (
+                      <button
+                        type="button"
+                        onClick={() => setShowInteractionModeDialog(true)}
+                        className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer sm:h-9 sm:w-auto sm:px-2.5"
+                        title="工作区设置"
+                        aria-label="工作区设置"
+                      >
+                        <Settings2 className="h-4 w-4" />
+                        <span className="hidden xl:inline">工作区设置</span>
+                      </button>
+                    )}
+                    {canModifyWorkspaceConfig && (
+                      <button
+                        type="button"
+                        onClick={() => setBindingAgentId(WORKSPACE_BINDING)}
+                        className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                        title="管理工作区群聊绑定"
+                        aria-label="管理工作区群聊绑定"
+                      >
+                        <Link className="h-4 w-4" />
+                        <span className="hidden sm:inline">渠道绑定</span>
+                      </button>
+                    )}
+                  </div>
+                </details>
+              </div>
+            </div>
+            {(!navigation || desktopNavigation) && (
+              <button
+                className="product-icon-action"
+                aria-label="对话列表"
+                onClick={() =>
+                  setSearchParams(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.set('sessions', '1');
+                      return next;
+                    },
+                    { replace: true },
+                  )
+                }
+              >
+                <ChevronDown size={18} />
+              </button>
+            )}
+            {currentContextWaiting && (
+              <span className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:inline-flex">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                运行中
+              </span>
+            )}
+            <span className="md:hidden">
+              <PocketTrigger />
+            </span>
+            <SettingsDrawerTrigger className="md:hidden shrink-0">
+              <Settings size={18} />
+            </SettingsDrawerTrigger>
             <button
-              className="product-icon-action"
-              aria-label="对话列表"
+              type="button"
+              className="dot-workspace-action dot-workspace-memory-action"
+              aria-label="打开工作区记忆库"
               onClick={() =>
-                setSearchParams(
-                  (previous) => {
-                    const next = new URLSearchParams(previous);
-                    next.set('sessions', '1');
-                    return next;
-                  },
-                  { replace: true },
-                )
+                navigate('/memory?workspace=' + encodeURIComponent(groupJid))
               }
             >
-              <ChevronDown size={18} />
+              <BookOpen size={16} aria-hidden="true" />
+              <span>记忆库</span>
             </button>
-          )}
-          {currentContextWaiting && (
-            <span className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:inline-flex">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-              运行中
-            </span>
-          )}
-          <PocketTrigger />
-          <SettingsDrawerTrigger className="md:hidden shrink-0">
-            <Settings size={18} />
-          </SettingsDrawerTrigger>
-          <button
-            onClick={toggleTheme}
-            className="hidden min-h-9 min-w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex cursor-pointer"
-            title={
-              theme === 'light'
-                ? '切换到暗色模式'
-                : theme === 'dark'
-                  ? '跟随系统'
-                  : '切换到亮色模式'
-            }
-            aria-label={
-              theme === 'light'
-                ? '切换到暗色模式'
-                : theme === 'dark'
-                  ? '跟随系统'
-                  : '切换到亮色模式'
-            }
-          >
-            {theme === 'light' ? (
-              <Moon className="w-5 h-5" />
-            ) : theme === 'dark' ? (
-              <Monitor className="w-5 h-5" />
-            ) : (
-              <Sun className="w-5 h-5" />
-            )}
-          </button>
-          <button
-            onClick={handleContextPanelToggle}
-            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            title={panelOpen ? '收起上下文面板' : '展开上下文面板'}
-            aria-label={panelOpen ? '上下文面板已打开' : '展开上下文面板'}
-          >
-            {panelOpen ? (
-              <PanelRightClose className="h-4 w-4" />
-            ) : (
-              <PanelRightOpen className="h-4 w-4" />
-            )}
-          </button>
-        </div>
+            <button
+              onClick={handleContextPanelToggle}
+              className="dot-workspace-action dot-workspace-panel-action"
+              title={panelOpen ? '收起上下文面板' : '展开上下文面板'}
+              aria-label={panelOpen ? '上下文面板已打开' : '展开上下文面板'}
+            >
+              <span>面板</span>
+              {panelOpen ? (
+                <PanelRightClose className="h-4 w-4" />
+              ) : (
+                <PanelRightOpen className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+          <nav className="feishu-conversation-tabs" aria-label="会话功能">
+            <button
+              type="button"
+              aria-label="查看聊天消息"
+              aria-pressed={!contextVisible}
+              onClick={() => openConversationView('messages')}
+            >
+              <MessageCircle size={16} aria-hidden="true" />
+              消息
+            </button>
+            <button
+              type="button"
+              aria-label="查看会话文件"
+              aria-pressed={contextVisible && contextPanelView === 'files'}
+              onClick={() => openConversationView('files')}
+            >
+              <Folder size={16} aria-hidden="true" />
+              文件
+            </button>
+            <button
+              type="button"
+              aria-label="查看电脑状态"
+              aria-pressed={contextVisible && contextPanelView === 'computer'}
+              onClick={() => openConversationView('computer')}
+            >
+              <Monitor size={16} aria-hidden="true" />
+              电脑
+            </button>
+          </nav>
+        </header>
 
         {/* Main conversation canvas */}
-        <div className="flex-1 flex overflow-hidden min-h-0">
+        <div className="relative flex-1 flex overflow-hidden min-h-0">
           {/* Messages Area */}
+          {childThread && activeAgentTab && (
+            <ChildThreadController
+              key={childThread.thread_id}
+              jid={groupJid}
+              parentId={activeAgentTab}
+              parentName={currentContextName}
+              thread={childThread}
+              refreshCollaboration={refreshCollaboration}
+              onParent={() => selectChild(null)}
+            />
+          )}
           <div
             data-conversation-canvas
+            ref={parentCanvasRef}
+            aria-hidden={!!childThread}
+            inert={!!childThread}
+            style={
+              childThread
+                ? {
+                    position: 'absolute',
+                    inset: 0,
+                    opacity: 0,
+                    visibility: 'hidden',
+                    pointerEvents: 'none',
+                  }
+                : undefined
+            }
             className="conversation-canvas flex-1 flex flex-col min-w-0 min-h-0"
           >
             {urlAgentId && !agents.some((agent) => agent.id === urlAgentId) ? (
@@ -1352,24 +1600,40 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                     handleActiveAgentSend(content);
                   }}
                 />
-                {activeAgent?.runtime_kind === 'pi-durable' && (
-                  <DurableInlineStatus
-                    key={activeAgentTab}
-                    jid={groupJid}
-                    sessionId={activeAgentTab}
-                    dotName={agentProfileLabel}
-                    onContinue={() => {
-                      void handleActiveAgentSend('继续');
-                    }}
-                    onRetry={() => {
-                      void handleActiveAgentSend('重试');
-                    }}
-                  />
-                )}
+                <div className="conversation-accessories">
+                  {childThreads.length > 0 && (
+                    <div>
+                      <ThreadChildrenPanel
+                        threads={childThreads}
+                        notices={collaboration?.tree?.notices ?? []}
+                        onOpen={(thread) => selectChild(thread.thread_id)}
+                      />
+                    </div>
+                  )}
+                  {activeAgent?.runtime_kind === 'pi-durable' && (
+                    <DurableInlineStatus
+                      key={activeAgentTab}
+                      jid={groupJid}
+                      sessionId={activeAgentTab}
+                      dotName={agentProfileLabel}
+                      onContinue={() => {
+                        void handleActiveAgentSend('继续');
+                      }}
+                      onRetry={() => {
+                        void handleActiveAgentSend('重试');
+                      }}
+                    />
+                  )}
+                </div>
                 <ConversationDock>
                   <MessageInput
                     onSend={handleActiveAgentSend}
                     groupJid={groupJid}
+                    draftConversationId={JSON.stringify([
+                      'agent',
+                      groupJid,
+                      activeAgentTab,
+                    ])}
                     contextLabel={currentContextName}
                     isRunning={currentContextWaiting}
                     onStop={
@@ -1427,6 +1691,11 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                   <MessageInput
                     onSend={handleSend}
                     groupJid={groupJid}
+                    draftConversationId={JSON.stringify([
+                      'main',
+                      groupJid,
+                      botProfileId ?? null,
+                    ])}
                     isRunning={currentContextWaiting}
                     onStop={
                       mainInterrupted
@@ -1499,7 +1768,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
 
       <aside
         className={cn(
-          'private-context hidden h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out lg:flex',
+          'private-context dot-workspace-context hidden h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out lg:flex',
           panelOpen ? 'w-80 border-l border-border/70' : 'w-0',
         )}
         aria-hidden={!panelOpen}
@@ -1509,7 +1778,9 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
             FilePanel 首屏就会发 /files 请求。打开过之后保持挂载以保留收起动画。 */}
         <div className="h-full w-80 shrink-0 flex flex-col">
           <div className="flex shrink-0 items-center justify-between px-4 py-2">
-            <span className="text-sm font-medium">上下文</span>
+            <span className="text-sm font-semibold truncate">
+              {agentProfileLabel}
+            </span>
             <button
               className="product-icon-action"
               aria-label="收起上下文面板"

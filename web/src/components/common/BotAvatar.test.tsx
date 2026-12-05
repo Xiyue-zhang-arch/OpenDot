@@ -43,6 +43,7 @@ test('uploaded image wins, then explicit emoji, then stable generated face', asy
     imageUrl: '/broken-avatar.png',
     emoji: '🐱',
     color: '#123456',
+    shape: 'house',
   });
   expect(host!.querySelector('img')?.getAttribute('src')).toBe(
     '/broken-avatar.png',
@@ -51,8 +52,20 @@ test('uploaded image wins, then explicit emoji, then stable generated face', asy
     host!.querySelector('img')!.dispatchEvent(new Event('error')),
   );
   expect(host!.textContent).toContain('🐱');
-  await render({ imageUrl: '/broken-avatar.png' });
+  await render({
+    imageUrl: '/broken-avatar.png',
+    shape: 'house',
+    color: '#123456',
+  });
   expect(host!.querySelector('[data-generated-avatar]')).not.toBeNull();
+  expect(
+    host!.querySelector('.bot-avatar')?.getAttribute('data-avatar-shape'),
+  ).toBe('house');
+  expect(
+    (host!.querySelector('.bot-avatar') as HTMLElement).style.getPropertyValue(
+      '--avatar-shell',
+    ),
+  ).toBe('#123456');
   await render({ imageUrl: '/new-avatar.png' });
   expect(host!.querySelector('img')?.getAttribute('src')).toBe(
     '/new-avatar.png',

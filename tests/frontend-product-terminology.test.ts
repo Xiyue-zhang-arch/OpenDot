@@ -49,16 +49,18 @@ describe('product terminology', () => {
 
   test('keeps Pi runtime and subagent terminology technically explicit', () => {
     const login = read('web/src/pages/LoginPage.tsx');
+    const about = read('web/src/components/settings/AboutSection.tsx');
     const streaming = read('web/src/components/chat/StreamingDisplay.tsx');
     const workflow = read('web/src/components/chat/WorkflowRunCard.tsx');
     const tools = read('web/src/components/chat/ToolActivityCard.tsx');
     const readme = read('README.md');
 
-    expect(login).toContain('Powered by Pi Agent Runtime');
+    expect(login).toContain('<ProductOverview');
+    expect(about).toContain('基于 Pi Runtime 的个人 AI 助手与团队');
     expect(streaming).toContain('子 Agent:');
     expect(workflow).toContain('个 Agent');
     expect(tools).toContain("case 'Agent':");
     expect(readme).toContain('Pi Agent Runtime');
-    expect(readme).toContain('一个对话栏');
+    expect(readme).toContain('白色消息列表和浅灰聊天区');
   });
 });

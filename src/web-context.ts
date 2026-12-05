@@ -1,3 +1,4 @@
+import { isCollaborationWorkspace } from './personal-agent/collaboration/ui-storage.js';
 // Shared state and utilities for web server
 
 import { WebSocket } from 'ws';
@@ -361,6 +362,7 @@ export function canAccessGroup(
   user: { id: string; role: UserRole },
   group: RegisteredGroup & { jid: string },
 ): boolean {
+  if (isCollaborationWorkspace(group.jid)) return false;
   if (group.is_home) return group.created_by === user.id;
   // IM groups: check ownership if created_by is set.
   // For legacy rows without created_by, resolve owner from sibling home group.
@@ -391,6 +393,7 @@ export function canModifyGroup(
   user: { id: string; role: UserRole },
   group: RegisteredGroup & { jid: string },
 ): boolean {
+  if (isCollaborationWorkspace(group.jid)) return false;
   if (group.is_home) return group.created_by === user.id;
   if (!group.jid.startsWith('web:')) {
     if (group.created_by) return group.created_by === user.id;

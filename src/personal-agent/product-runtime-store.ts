@@ -700,6 +700,15 @@ export function listProductInputs(id: string): ProductInput[] {
     )
     .all(id) as ProductInput[];
 }
+/** Receipt identity only; never project input payloads into read-only views. */
+export function listProductInputReceiptIdentities(sessionId: string) {
+  return db()
+    .prepare(
+      `SELECT request_id,submission_id FROM product_session_inputs
+    WHERE session_id=? AND submission_id IS NOT NULL ORDER BY rowid DESC LIMIT 256`,
+    )
+    .all(sessionId) as Array<{ request_id: string; submission_id: number }>;
+}
 export function markProductInputSubmitted(id: string, submissionId: number) {
   db().transaction(() => {
     const row = db()
